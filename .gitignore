@@ -39,3 +39,9 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# generated native folders (built in CI)
+/android
+
+# local settings
+.env
