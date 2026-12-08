@@ -7,7 +7,8 @@ import { StatusBar } from 'expo-status-bar';
 import * as Clipboard from 'expo-clipboard';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { configured } from './src/supabase';
-import { Item, ListKey, Who, useOurLists } from './src/sync';
+import { Avatars, Item, ListKey, Who, useOurLists } from './src/sync';
+import { pickAvatar } from './src/pickAvatar';
 import {
   currencySymbol, extractUrl, fetchLinkInfo, formatAmount, parseAmount,
 } from './src/linkInfo';
@@ -36,6 +37,20 @@ function confirm(title: string, onYes: () => void) {
 }
 
 const formatCode = (c: string) => c.slice(0, 4) + '-' + c.slice(4);
+
+const EMOJI: Record<Who, string> = { him: '🧑', her: '👩' };
+
+// A person's chosen picture in a circle, or their emoji if none is set.
+function Avatar({ who, avatars, size, faded }: { who: Who; avatars: Avatars; size: number; faded?: boolean }) {
+  const image = avatars[who];
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center', opacity: faded ? 0.45 : 1 }}>
+      {image
+        ? <Image source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
+        : <Text style={{ fontSize: size * 0.82, lineHeight: size }}>{EMOJI[who]}</Text>}
+    </View>
+  );
+}
 
 // iPhone Safari (not yet opened from the home-screen icon).
 const inIosBrowser =
@@ -92,10 +107,10 @@ function Main() {
   }
 
   const mine = (w: Who) => api.who === w;
-  const tabs: { key: ListKey; icon: string; label: string; title: string }[] = [
-    { key: 'groceries', icon: '🛒', label: 'Ran out', title: '🛒 We ran out of' },
-    { key: 'her', icon: '👩', label: mine('her') ? 'Mine' : 'Hers', title: mine('her') ? '👩 My wishlist' : '👩 Her wishlist' },
-    { key: 'his', icon: '🧑', label: mine('him') ? 'Mine' : 'His', title: mine('him') ? '🧑 My wishlist' : '🧑 His wishlist' },
+  const tabs: { key: ListKey; who?: Who; label: string; title: string }[] = [
+    { key: 'groceries', label: 'Ran out', title: '🛒 We ran out of' },
+    { key: 'her', who: 'her', label: mine('her') ? 'Mine' : 'Hers', title: mine('her') ? 'My wishlist' : 'Her wishlist' },
+    { key: 'his', who: 'him', label: mine('him') ? 'Mine' : 'His', title: mine('him') ? 'My wishlist' : 'His wishlist' },
   ];
   const current = tabs.find((t) => t.key === tab)!;
 
@@ -104,7 +119,10 @@ function Main() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={s.frame}>
           <View style={s.header}>
-            <Text style={s.title}>{current.title}</Text>
+            <View style={s.titleRow}>
+              {current.who && <Avatar who={current.who} avatars={api.avatars} size={36} />}
+              <Text style={s.title}>{current.title}</Text>
+            </View>
             <Pressable hitSlop={12} onPress={() => setSettings(true)}><Text style={{ fontSize: 22 }}>⚙️</Text></Pressable>
           </View>
           {api.offline && <Text style={s.banner}>Offline: showing saved lists</Text>}
@@ -120,7 +138,9 @@ function Main() {
           const on = tab === t.key;
           return (
             <Pressable key={t.key} style={s.tab} onPress={() => setTab(t.key)}>
-              <Text style={{ fontSize: 24, opacity: on ? 1 : 0.45 }}>{t.icon}</Text>
+              {t.who
+                ? <Avatar who={t.who} avatars={api.avatars} size={28} faded={!on} />
+                : <Text style={{ fontSize: 24, lineHeight: 28, opacity: on ? 1 : 0.45 }}>🛒</Text>}
               <Text style={[s.tabLabel, on && { color: PINK, fontWeight: '700' }]}>
                 {t.label}{count ? ` · ${count}` : ''}
               </Text>
@@ -191,6 +211,17 @@ function Setup({ api, onCreated }: { api: Api; onCreated: () => void }) {
 
 function Settings({ api, visible, onClose }: { api: Api; visible: boolean; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const [picError, setPicError] = useState<string | null>(null);
+
+  const changePicture = async (w: Who) => {
+    setPicError(null);
+    try {
+      const image = await pickAvatar();
+      if (image) api.setAvatar(w, image);
+    } catch {
+      setPicError('Couldn’t use that picture. Try another one.');
+    }
+  };
   const code = api.household ? formatCode(api.household.code) : '';
   const webUrl = Platform.OS === 'web'
     ? window.location.origin + window.location.pathname
@@ -220,6 +251,21 @@ function Settings({ api, visible, onClose }: { api: Api; visible: boolean; onClo
               <Text style={[s.btnText, { color: PINK }]}>{copied ? 'Copied ✓' : 'Copy'}</Text>
             </Pressable>
           </View>
+          <Text style={s.sub}>Your pictures (tap to change):</Text>
+          <View style={s.picRow}>
+            {(['her', 'him'] as Who[]).map((w) => (
+              <View key={w} style={{ alignItems: 'center' }}>
+                <Pressable onPress={() => changePicture(w)} style={s.picCircle}>
+                  <Avatar who={w} avatars={api.avatars} size={72} />
+                </Pressable>
+                <Text style={s.picLabel}>{w === 'her' ? 'Her' : 'Him'}</Text>
+                {api.avatars[w] && (
+                  <Pressable onPress={() => api.setAvatar(w, null)}><Text style={s.picRemove}>Remove</Text></Pressable>
+                )}
+              </View>
+            ))}
+          </View>
+          {picError && <Text style={s.errText}>{picError}</Text>}
           <Text style={s.sub}>This phone belongs to:</Text>
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 18 }}>
             {(['him', 'her'] as Who[]).map((w) => (
@@ -424,6 +470,11 @@ const s = StyleSheet.create({
   frame: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 },
+  picRow: { flexDirection: 'row', justifyContent: 'center', gap: 36, marginBottom: 14 },
+  picCircle: { borderRadius: 40, borderWidth: 2, borderColor: '#f6c6d3', padding: 2 },
+  picLabel: { marginTop: 4, fontWeight: '600', color: '#444' },
+  picRemove: { color: '#c33', fontSize: 12, marginTop: 2 },
   title: { fontSize: 26, fontWeight: '700', marginVertical: 14, color: '#222', textAlign: 'center' },
   big: { fontSize: 44, textAlign: 'center' },
   sub: { color: '#666', marginBottom: 10, textAlign: 'center' },

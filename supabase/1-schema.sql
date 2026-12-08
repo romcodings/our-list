@@ -29,10 +29,20 @@ create table if not exists public.items (
 );
 create index if not exists items_household_idx on public.items (household_id);
 
+-- Each person's profile picture (a small JPEG stored as a data: URL).
+create table if not exists public.avatars (
+  household_id uuid not null references public.households(id) on delete cascade,
+  who text not null check (who in ('him', 'her')),
+  image text not null check (image like 'data:image/%' and length(image) < 300000),
+  updated_at timestamptz not null default now(),
+  primary key (household_id, who)
+);
+
 -- Only people who joined a household can see or change its items.
 alter table public.households enable row level security;
 alter table public.members enable row level security;
 alter table public.items enable row level security;
+alter table public.avatars enable row level security;
 
 create or replace function public.is_member(h uuid)
 returns boolean language sql stable security definer set search_path = public as $$
@@ -48,6 +58,12 @@ create policy "see own memberships" on public.members
 drop policy if exists "see own household" on public.households;
 create policy "see own household" on public.households
   for select to authenticated using (public.is_member(id));
+
+drop policy if exists "household avatars" on public.avatars;
+create policy "household avatars" on public.avatars
+  for all to authenticated
+  using (public.is_member(household_id))
+  with check (public.is_member(household_id));
 
 drop policy if exists "household items" on public.items;
 create policy "household items" on public.items
@@ -103,5 +119,9 @@ grant execute on function public.join_household(text) to authenticated;
 -- Live updates: a change on one phone shows up on the other right away.
 do $$ begin
   alter publication supabase_realtime add table public.items;
+exception when duplicate_object then null;
+end $$;
+do $$ begin
+  alter publication supabase_realtime add table public.avatars;
 exception when duplicate_object then null;
 end $$;

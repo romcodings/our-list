@@ -7,6 +7,9 @@ A shared app for two:
 - **👩 Her wishlist** and **🧑 His wishlist**: paste a link from any store and the name,
   price and picture fill in by themselves. Prices can be typed or corrected by hand, and the
   list shows the total.
+- **Your pictures**: under ⚙️ each of you can pick a photo from your phone to use instead of
+  the 👩 / 🧑 emoji. It's cropped to a circle, shrunk to a tiny JPEG and stored in your own
+  database, so it shows on both phones.
 
 Both phones see the same lists, live. Android gets an installable app (APK); iPhone uses the
 web version added to the home screen, so it opens from its own icon like an app.

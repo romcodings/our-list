@@ -19,6 +19,7 @@ export type Item = {
 export type Household = { id: string; code: string };
 export type Phase = 'loading' | 'setup' | 'ready' | 'error';
 export type Who = 'him' | 'her';
+export type Avatars = Partial<Record<Who, string>>; // data: URLs
 
 const CACHE_KEY = 'ourlists-cache-v1';
 const WHO_KEY = 'ourlists-who';
@@ -43,6 +44,7 @@ export function useOurLists() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [household, setHousehold] = useState<Household | null>(null);
   const [items, setItems] = useState<Item[]>([]);
+  const [avatars, setAvatars] = useState<Avatars>({});
   const [who, setWhoState] = useState<Who | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
@@ -60,12 +62,13 @@ export function useOurLists() {
       AsyncStorage.getItem(WHO_KEY),
     ]);
     if (whoRaw === 'him' || whoRaw === 'her') setWhoState(whoRaw);
-    const cached: { household: Household; items: Item[] } | null = cachedRaw
+    const cached: { household: Household; items: Item[]; avatars?: Avatars } | null = cachedRaw
       ? JSON.parse(cachedRaw)
       : null;
     if (cached?.household) {
       setHousehold(cached.household);
       setItems(cached.items ?? []);
+      setAvatars(cached.avatars ?? {});
       setPhase('ready');
     }
     try {
@@ -103,13 +106,20 @@ export function useOurLists() {
   const hid = household?.id;
   const refresh = useCallback(async () => {
     if (!hid) return;
-    const { data, error } = await supabase
-      .from('items').select('*')
-      .eq('household_id', hid)
-      .order('created_at', { ascending: false });
-    if (error) { setOffline(true); return; }
+    const [res, pics] = await Promise.all([
+      supabase.from('items').select('*')
+        .eq('household_id', hid)
+        .order('created_at', { ascending: false }),
+      supabase.from('avatars').select('who, image').eq('household_id', hid),
+    ]);
+    if (res.error) { setOffline(true); return; }
     setOffline(false);
-    setItems(data as Item[]);
+    setItems(res.data as Item[]);
+    if (!pics.error) {
+      const next: Avatars = {};
+      for (const p of pics.data as { who: Who; image: string }[]) next[p.who] = p.image;
+      setAvatars(next);
+    }
   }, [hid]);
 
   // Live updates from the other phone, plus a refresh when the app comes back.
@@ -124,6 +134,7 @@ export function useOurLists() {
     const channel = supabase
       .channel(`items-${hid}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, schedule)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'avatars' }, schedule)
       .subscribe();
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
     return () => {
@@ -136,9 +147,9 @@ export function useOurLists() {
   // Keep a copy on the device so the app opens instantly and works to read offline.
   useEffect(() => {
     if (phase === 'ready' && household) {
-      AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ household, items }));
+      AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ household, items, avatars }));
     }
-  }, [phase, household, items]);
+  }, [phase, household, items, avatars]);
 
   const run = async (op: PromiseLike<{ error: unknown }>) => {
     const { error } = await op;
@@ -169,6 +180,17 @@ export function useOurLists() {
     run(supabase.from('items').delete().in('id', ids));
   };
 
+  // image: a data: URL, or null to go back to the emoji.
+  const setAvatar = (w: Who, image: string | null) => {
+    if (!household) return;
+    setAvatars((prev) => ({ ...prev, [w]: image ?? undefined }));
+    run(image
+      ? supabase.from('avatars').upsert({
+          household_id: household.id, who: w, image, updated_at: new Date().toISOString(),
+        })
+      : supabase.from('avatars').delete().eq('household_id', household.id).eq('who', w));
+  };
+
   const start = async (code?: string) => {
     try {
       await ensureSession();
@@ -191,8 +213,8 @@ export function useOurLists() {
   };
 
   return {
-    phase, household, items, who, error, offline,
-    add, update, remove, start, setWho, retry: boot,
+    phase, household, items, avatars, who, error, offline,
+    add, update, remove, setAvatar, start, setWho, retry: boot,
     fetchPage: async (url: string) => {
       const { data, error } = await supabase.rpc('fetch_page', { p_url: url });
       return error ? null : (data as string);
