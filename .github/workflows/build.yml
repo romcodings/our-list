@@ -81,7 +81,8 @@ jobs:
         run: npx expo prebuild --platform android --no-install
       - name: Build APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon
+        # Phones only (ARM). Skipping the x86 emulator builds halves the download size.
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
       - run: mv android/app/build/outputs/apk/release/app-release.apk our-lists.apk
       - name: Publish APK
         uses: softprops/action-gh-release@v2
