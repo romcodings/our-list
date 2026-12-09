@@ -125,3 +125,6 @@ do $$ begin
   alter publication supabase_realtime add table public.avatars;
 exception when duplicate_object then null;
 end $$;
+
+-- Make the API see the changes right away.
+notify pgrst, 'reload schema';

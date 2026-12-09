@@ -42,3 +42,6 @@ end $$;
 
 revoke execute on function public.fetch_page(text) from public, anon;
 grant execute on function public.fetch_page(text) to authenticated;
+
+-- Make the API see the changes right away.
+notify pgrst, 'reload schema';
