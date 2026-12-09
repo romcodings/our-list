@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from './supabase';
+
+export type ListKey = 'groceries' | 'her' | 'his';
+export type Item = {
+  id: string;
+  household_id: string;
+  list: ListKey;
+  title: string;
+  done: boolean;
+  url?: string | null;
+  price?: string | null;
+  currency?: string | null;
+  image?: string | null;
+  created_at: string;
+};
+export type Household = { id: string; code: string };
+export type Phase = 'loading' | 'setup' | 'ready' | 'error';
+export type Who = 'him' | 'her';
+export type Avatars = Partial<Record<Who, string>>; // data: URLs
+
+const CACHE_KEY = 'ourlists-cache-v1';
+const WHO_KEY = 'ourlists-who';
+
+const uuid = () =>
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+
+const message = (e: unknown) =>
+  (e as { message?: string })?.message ?? 'Something went wrong';
+
+async function ensureSession() {
+  const { data } = await supabase.auth.getSession();
+  if (data.session) return;
+  const { error } = await supabase.auth.signInAnonymously();
+  if (error) throw error;
+}
+
+export function useOurLists() {
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [household, setHousehold] = useState<Household | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
+  const [avatars, setAvatars] = useState<Avatars>({});
+  const [who, setWhoState] = useState<Who | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [offline, setOffline] = useState(false);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flash = (msg: string) => {
+    setError(msg);
+    setTimeout(() => setError((cur) => (cur === msg ? null : cur)), 4000);
+  };
+
+  // Start up: show the saved copy at once, then check with the server.
+  const boot = useCallback(async () => {
+    const [cachedRaw, whoRaw] = await Promise.all([
+      AsyncStorage.getItem(CACHE_KEY),
+      AsyncStorage.getItem(WHO_KEY),
+    ]);
+    if (whoRaw === 'him' || whoRaw === 'her') setWhoState(whoRaw);
+    const cached: { household: Household; items: Item[]; avatars?: Avatars } | null = cachedRaw
+      ? JSON.parse(cachedRaw)
+      : null;
+    if (cached?.household) {
+      setHousehold(cached.household);
+      setItems(cached.items ?? []);
+      setAvatars(cached.avatars ?? {});
+      setPhase('ready');
+    }
+    try {
+      await ensureSession();
+      let { data, error } = await supabase
+        .from('households').select('id, code').limit(1).maybeSingle();
+      if (error) throw error;
+      // Signed out on this device (e.g. browser data cleared): rejoin with the saved code.
+      if (!data && cached?.household) {
+        const res = await supabase.rpc('join_household', { p_code: cached.household.code });
+        if (!res.error) data = res.data as Household;
+      }
+      setOffline(false);
+      if (data) {
+        setHousehold({ id: data.id, code: data.code });
+        setPhase('ready');
+      } else {
+        setHousehold(null);
+        setItems([]);
+        setPhase('setup');
+      }
+    } catch (e) {
+      setOffline(true);
+      if (!cached?.household) {
+        setError(message(e));
+        setPhase('error');
+      }
+    }
+  }, []);
+
+  // boot() and refresh() only set state after awaiting storage/network.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { boot(); }, [boot]);
+
+  const hid = household?.id;
+  const refresh = useCallback(async () => {
+    if (!hid) return;
+    const [res, pics] = await Promise.all([
+      supabase.from('items').select('*')
+        .eq('household_id', hid)
+        .order('created_at', { ascending: false }),
+      supabase.from('avatars').select('who, image').eq('household_id', hid),
+    ]);
+    if (res.error) { setOffline(true); return; }
+    setOffline(false);
+    setItems(res.data as Item[]);
+    if (!pics.error) {
+      const next: Avatars = {};
+      for (const p of pics.data as { who: Who; image: string }[]) next[p.who] = p.image;
+      setAvatars(next);
+    }
+  }, [hid]);
+
+  // Live updates from the other phone, plus a refresh when the app comes back.
+  useEffect(() => {
+    if (!hid) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    refresh();
+    const schedule = () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(refresh, 250);
+    };
+    const channel = supabase
+      .channel(`items-${hid}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, schedule)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'avatars' }, schedule)
+      .subscribe();
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
+    return () => {
+      supabase.removeChannel(channel);
+      sub.remove();
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    };
+  }, [hid, refresh]);
+
+  // Keep a copy on the device so the app opens instantly and works to read offline.
+  useEffect(() => {
+    if (phase === 'ready' && household) {
+      AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ household, items, avatars }));
+    }
+  }, [phase, household, items, avatars]);
+
+  const run = async (op: PromiseLike<{ error: unknown }>) => {
+    const { error } = await op;
+    if (error) {
+      flash("Couldn't save. Check your connection.");
+      refresh();
+    }
+  };
+
+  const add = (list: ListKey, fields: Partial<Item> & { title: string }) => {
+    if (!household) return;
+    const item: Item = {
+      id: uuid(), household_id: household.id, list, done: false,
+      created_at: new Date().toISOString(), ...fields,
+    };
+    setItems((prev) => [item, ...prev]);
+    run(supabase.from('items').insert(item));
+  };
+
+  const update = (id: string, patch: Partial<Item>) => {
+    setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+    run(supabase.from('items').update(patch).eq('id', id));
+  };
+
+  const remove = (ids: string[]) => {
+    if (!ids.length) return;
+    setItems((prev) => prev.filter((i) => !ids.includes(i.id)));
+    run(supabase.from('items').delete().in('id', ids));
+  };
+
+  // image: a data: URL, or null to go back to the emoji.
+  const setAvatar = (w: Who, image: string | null) => {
+    if (!household) return;
+    setAvatars((prev) => ({ ...prev, [w]: image ?? undefined }));
+    run(image
+      ? supabase.from('avatars').upsert({
+          household_id: household.id, who: w, image, updated_at: new Date().toISOString(),
+        })
+      : supabase.from('avatars').delete().eq('household_id', household.id).eq('who', w));
+  };
+
+  const start = async (code?: string) => {
+    try {
+      await ensureSession();
+      const res = code
+        ? await supabase.rpc('join_household', { p_code: code })
+        : await supabase.rpc('create_household');
+      if (res.error) throw res.error;
+      const h = res.data as Household;
+      setHousehold({ id: h.id, code: h.code });
+      setPhase('ready');
+      return null;
+    } catch (e) {
+      return message(e);
+    }
+  };
+
+  const setWho = (w: Who) => {
+    setWhoState(w);
+    AsyncStorage.setItem(WHO_KEY, w);
+  };
+
+  return {
+    phase, household, items, avatars, who, error, offline,
+    add, update, remove, setAvatar, start, setWho, retry: boot,
+    fetchPage: async (url: string) => {
+      const { data, error } = await supabase.rpc('fetch_page', { p_url: url });
+      return error ? null : (data as string);
+    },
+  };
+}
