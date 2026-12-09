@@ -5,8 +5,9 @@ name: Build app
 #   Download link: https://github.com/<you>/<repo>/releases/latest/download/our-lists.apk
 # - Web (for iPhone): publishes to GitHub Pages at https://<you>.github.io/<repo>/
 #
-# Needs two repository variables (Settings > Secrets and variables > Actions > Variables):
-#   EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_KEY
+# Uses the Supabase project URL and publishable key below. Both are public by design (they ship
+# inside the app); the database rules in supabase/1-schema.sql keep the lists private.
+# Repository variables with the same names, if set, take precedence.
 on:
   push:
     branches: [main]
@@ -22,8 +23,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
-  EXPO_PUBLIC_SUPABASE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_KEY }}
+  EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || 'https://mtuxtoyqpcgvwdlcpplm.supabase.co' }}
+  EXPO_PUBLIC_SUPABASE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_KEY || 'sb_publishable_60ojNz0d-nsNB1MOvCaIAw_A9ve0S3x' }}
   EXPO_PUBLIC_WEB_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
 
 jobs:

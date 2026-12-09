@@ -38,9 +38,9 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
    (Public is needed for free GitHub Pages and for downloading the APK without logging in.
    The lists themselves stay private in your database.)
 2. Repository **Settings → Pages → Source**: choose **GitHub Actions**.
-3. Repository **Settings → Secrets and variables → Actions → Variables** tab, add:
-   - `EXPO_PUBLIC_SUPABASE_URL`: the Project URL
-   - `EXPO_PUBLIC_SUPABASE_KEY`: the publishable/anon key
+3. Put the Project URL and publishable key in `.github/workflows/build.yml` (the `env:` block),
+   or add repository variables `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_KEY` under
+   **Settings → Secrets and variables → Actions → Variables**, which take precedence.
 4. **Actions** tab → **Build app** → **Run workflow**. It takes about 10 minutes.
 
 ### 3. Install
