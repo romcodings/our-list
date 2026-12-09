@@ -26,6 +26,9 @@ env:
   EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || 'https://mtuxtoyqpcgvwdlcpplm.supabase.co' }}
   EXPO_PUBLIC_SUPABASE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_KEY || 'sb_publishable_60ojNz0d-nsNB1MOvCaIAw_A9ve0S3x' }}
   EXPO_PUBLIC_WEB_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+  # Lets the Android app notice when a newer build has been published.
+  EXPO_PUBLIC_BUILD_NUMBER: ${{ github.run_number }}
+  EXPO_PUBLIC_REPO: ${{ github.repository }}
 
 jobs:
   check:

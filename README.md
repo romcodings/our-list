@@ -2,14 +2,22 @@
 
 A shared app for two:
 
-- **🛒 We ran out of**: add what's finished at home. Tap it when you buy it; it moves to
-  "Bought", and tapping it there adds it back the next time you run out.
-- **👩 Her wishlist** and **🧑 His wishlist**: paste a link from any store and the name,
-  price and picture fill in by themselves. Prices can be typed or corrected by hand, and the
-  list shows the total.
+- **🛒 We ran out of**: type what's finished at home. Several at once works too
+  ("milk, eggs, bread"), and each item gets a matching emoji. Tap an item when you buy it; it
+  moves to "Bought", and tapping it there adds it back the next time you run out. Typing
+  something you've had before suggests it.
+- **👩 Her wishlist** and **🧑 His wishlist**: paste a link from any store (or press
+  **Paste**) and the name, price and picture fill in by themselves. Prices can be typed or
+  corrected by hand, and the list shows the total. **✓ Got it** moves a wish to the
+  "🎉 Got it" section.
+- **Undo**: removing, clearing or marking a wish as "Got it" shows a short message with **Undo**.
 - **Your pictures**: under ⚙️ each of you can pick a photo from your phone to use instead of
   the 👩 / 🧑 emoji. It's cropped to a circle, shrunk to a tiny JPEG and stored in your own
   database, so it shows on both phones.
+- **Works offline**: the lists are saved on the phone, so the app opens and shows them with
+  no signal (the iPhone version too, once it has been opened online once).
+- **Update notice**: when a newer Android build is published, the app shows
+  "A new version is ready" with a button to install it.
 
 Both phones see the same lists, live. Android gets an installable app (APK); iPhone uses the
 web version added to the home screen, so it opens from its own icon like an app.
@@ -24,7 +32,8 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
 1. Sign up at [supabase.com](https://supabase.com) and create a new project (free plan).
 2. Open **SQL Editor**, paste the whole of [`supabase/1-schema.sql`](supabase/1-schema.sql),
    press **Run**. Do the same with [`supabase/2-link-reader.sql`](supabase/2-link-reader.sql).
-3. Go to **Authentication → Sign In / Providers** and turn on **Allow anonymous sign-ins**.
+3. Go to **Authentication → Sign In / Providers** and turn on both **Allow new users to sign
+   up** and **Allow anonymous sign-ins**.
    (Nobody needs an email or password; the join code is what links the two phones.)
 4. Go to **Project Settings → API Keys** and copy:
    - the **Project URL** (`https://xxxx.supabase.co`)
@@ -61,8 +70,9 @@ The code is always available under ⚙️.
 
 ## Updating the app
 
-Push a change to `main`. The iPhone version updates by itself the next time it opens; for
-Android, open the APK link again and install over the old version (your lists are kept).
+Push a change to `main`. The iPhone version updates by itself the next time it opens online.
+The Android app shows "A new version is ready"; tap it (or open the APK link again) and install
+over the old version. Your lists are kept.
 
 ## Working on it locally
 
@@ -76,8 +86,14 @@ npx expo start         # scan the QR code with the Expo Go app
 
 ## How it works
 
-- `App.tsx`: the screens.
+- `App.tsx`: the frame: tabs, banners and which screen to show.
+- `src/screens/`: Groceries, Wishlist, Settings and the first-time Setup.
+- `src/components/`: shared pieces (header, round picture, the Undo message).
+- `src/theme.ts`: colours and corner sizes in one place.
 - `src/sync.ts`: sign-in, the shared space, live sync and the offline copy.
+- `src/groceryEmoji.ts`: picks an emoji for a grocery name.
+- `src/updates.ts`: checks GitHub for a newer Android build.
+- `public/sw.js`: lets the iPhone home-screen app open without internet.
 - `src/linkInfo.ts`: reads product name, price, currency and picture from a store page.
   The Android app reads the page directly; the web version asks the database to download it
   (`fetch_page` in `2-link-reader.sql`), because browsers block reading other websites.

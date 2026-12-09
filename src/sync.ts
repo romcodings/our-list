@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 
@@ -18,6 +18,10 @@ export type Item = {
 };
 export type Household = { id: string; code: string };
 export type Phase = 'loading' | 'setup' | 'ready' | 'error';
+
+// In the browser we can tell at once when there is no connection.
+const webOffline = () =>
+  Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false;
 export type Who = 'him' | 'her';
 export type Avatars = Partial<Record<Who, string>>; // data: URLs
 
@@ -39,6 +43,8 @@ async function ensureSession() {
   const { error } = await supabase.auth.signInAnonymously();
   if (error) throw error;
 }
+
+export type Api = ReturnType<typeof useOurLists>;
 
 export function useOurLists() {
   const [phase, setPhase] = useState<Phase>('loading');
@@ -71,6 +77,7 @@ export function useOurLists() {
       setAvatars(cached.avatars ?? {});
       setPhase('ready');
     }
+    if (webOffline()) setOffline(true);
     try {
       await ensureSession();
       let { data, error } = await supabase
@@ -137,9 +144,14 @@ export function useOurLists() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'avatars' }, schedule)
       .subscribe();
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
+    const onWeb = Platform.OS === 'web' && typeof window !== 'undefined';
+    const back = () => refresh();
+    const gone = () => setOffline(true);
+    if (onWeb) { window.addEventListener('online', back); window.addEventListener('offline', gone); }
     return () => {
       supabase.removeChannel(channel);
       sub.remove();
+      if (onWeb) { window.removeEventListener('online', back); window.removeEventListener('offline', gone); }
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
     };
   }, [hid, refresh]);
@@ -180,6 +192,13 @@ export function useOurLists() {
     run(supabase.from('items').delete().in('id', ids));
   };
 
+  // Undo a delete: put the same items back, ids and all.
+  const restore = (back: Item[]) => {
+    if (!back.length) return;
+    setItems((prev) => [...back, ...prev.filter((i) => !back.some((b) => b.id === i.id))]);
+    run(supabase.from('items').upsert(back));
+  };
+
   // image: a data: URL, or null to go back to the emoji.
   const setAvatar = (w: Who, image: string | null) => {
     if (!household) return;
@@ -214,7 +233,7 @@ export function useOurLists() {
 
   return {
     phase, household, items, avatars, who, error, offline,
-    add, update, remove, setAvatar, start, setWho, retry: boot,
+    add, update, remove, restore, setAvatar, start, setWho, refresh, retry: boot,
     fetchPage: async (url: string) => {
       const { data, error } = await supabase.rpc('fetch_page', { p_url: url });
       return error ? null : (data as string);
