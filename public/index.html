@@ -13,7 +13,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Our Lists" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#fff8fa" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="./icon-192.png" />
 
@@ -21,7 +21,7 @@
       html,
       body {
         height: 100%;
-        background: #fff;
+        background: #fff8fa;
       }
       body {
         overflow: hidden;
@@ -35,6 +35,8 @@
       }
       /* iOS zooms into inputs with font-size < 16px; keep inputs at 16px+ */
       input, textarea { font-size: max(16px, 1em); }
+      /* A soft pink ring instead of the browser's black one */
+      input:focus, textarea:focus { outline: 2px solid #e8567a; outline-offset: -1px; }
     </style>
   </head>
 
