@@ -1,16 +1,21 @@
 import { useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View,
+} from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Api, Who } from '../sync';
 import { pickAvatar } from '../pickAvatar';
 import { Avatar } from '../components/Avatar';
 import { buildNumber } from '../updates';
+import type { PushApi } from '../notifications';
 import { inIosBrowser } from './Setup';
 import { C, R } from '../theme';
 
 const formatCode = (c: string) => c.slice(0, 4) + '-' + c.slice(4);
 
-export function Settings({ api, visible, onClose }: { api: Api; visible: boolean; onClose: () => void }) {
+export function Settings({ api, push, visible, onClose }: {
+  api: Api; push: PushApi; visible: boolean; onClose: () => void;
+}) {
   const [copied, setCopied] = useState(false);
   const [picError, setPicError] = useState<string | null>(null);
 
@@ -77,6 +82,11 @@ export function Settings({ api, visible, onClose }: { api: Api; visible: boolean
               </View>
             </View>
 
+            <Text style={s.label}>Notifications</Text>
+            <View style={s.box}>
+              <Notifications push={push} other={api.who === 'her' ? 'he' : 'she'} />
+            </View>
+
             <Text style={s.label}>This phone belongs to</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {(['him', 'her'] as Who[]).map((w) => (
@@ -100,6 +110,57 @@ export function Settings({ api, visible, onClose }: { api: Api; visible: boolean
   );
 }
 
+const blockedHelp = Platform.OS === 'android'
+  ? 'To allow them, open your phone’s Settings → Apps → Our Lists → Notifications.'
+  : 'To allow them, open the iPhone Settings → Notifications → Our Lists.';
+
+function Notifications({ push, other }: { push: PushApi; other: 'he' | 'she' }) {
+  const { status, busy, note } = push;
+  let body;
+  if (status === 'loading') {
+    body = <ActivityIndicator color={C.pink} />;
+  } else if (status === 'on') {
+    body = (
+      <>
+        <Text style={s.notifyTitle}>🔔 On</Text>
+        <Text style={s.small}>You’ll get a notification when {other} adds groceries.</Text>
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+          <Pressable style={[s.btn, s.btnGhost, { flex: 1 }]} disabled={busy} onPress={push.test}>
+            <Text style={[s.btnText, { color: C.pinkDark }]}>Send a test</Text>
+          </Pressable>
+          <Pressable style={[s.btn, s.btnPlain, { flex: 1 }]} disabled={busy} onPress={push.disable}>
+            <Text style={[s.btnText, { color: C.muted }]}>Turn off</Text>
+          </Pressable>
+        </View>
+      </>
+    );
+  } else if (status === 'off') {
+    body = (
+      <>
+        <Text style={s.small}>Get a notification when {other} adds something to groceries.</Text>
+        <Pressable style={[s.btn, { marginTop: 12 }]} disabled={busy} onPress={push.enable}>
+          <Text style={s.btnText}>{busy ? 'Turning on…' : '🔔 Turn on'}</Text>
+        </Pressable>
+      </>
+    );
+  } else {
+    const why = {
+      blocked: `Notifications are blocked for Our Lists. ${blockedHelp}`,
+      install: 'First add Our Lists to your Home Screen: in Safari tap Share, then “Add to Home Screen”. '
+        + 'Open it from there and turn notifications on here.',
+      unsupported: 'This browser can’t show notifications.',
+      'not-ready': 'Notifications aren’t set up in this version of the app yet.',
+    }[status];
+    body = <Text style={s.small}>{why}</Text>;
+  }
+  return (
+    <>
+      {body}
+      {note && <Text style={[s.small, { marginTop: 10, color: C.text }]}>{note}</Text>}
+    </>
+  );
+}
+
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(30, 10, 20, 0.35)', justifyContent: 'flex-end' },
   sheet: {
@@ -120,6 +181,8 @@ const s = StyleSheet.create({
   small: { color: C.muted, textAlign: 'center', fontSize: 14, lineHeight: 20 },
   btn: { backgroundColor: C.pink, borderRadius: R.md, paddingVertical: 13, alignItems: 'center' },
   btnGhost: { backgroundColor: C.pinkSoft },
+  btnPlain: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
+  notifyTitle: { fontSize: 18, fontWeight: '800', color: C.text, textAlign: 'center', marginBottom: 4 },
   btnText: { color: '#fff', fontWeight: '800', fontSize: 16 },
   chip: { flex: 1, borderWidth: 1.5, borderColor: C.pink, borderRadius: R.pill, paddingVertical: 10, alignItems: 'center' },
   chipOn: { backgroundColor: C.pink },

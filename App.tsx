@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import {
   ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, View,
 } from 'react-native';
@@ -7,6 +7,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { configured } from './src/supabase';
 import { ListKey, Who, useOurLists } from './src/sync';
 import { useAppUpdate } from './src/updates';
+import { onOpenedFromNotification, usePush } from './src/notifications';
 import { Avatar } from './src/components/Avatar';
 import { ToastProvider } from './src/components/Toast';
 import { Groceries } from './src/screens/Groceries';
@@ -33,6 +34,10 @@ function Main() {
   const updateUrl = useAppUpdate();
   const [tab, setTab] = useState<ListKey>('groceries');
   const [settings, setSettings] = useState(false);
+  const push = usePush(api);
+
+  // Tapping a notification opens the grocery list.
+  useEffect(() => onOpenedFromNotification(() => { setTab('groceries'); setSettings(false); }), []);
 
   const frame = (child: ReactNode) => (
     <View style={[s.root, { paddingTop: insets.top }]}>
@@ -89,7 +94,7 @@ function Main() {
             {api.offline && <Text style={s.banner}>Offline · showing your saved lists</Text>}
             {api.error && <Text style={[s.banner, s.bannerErr]}>{api.error}</Text>}
             {tab === 'groceries'
-              ? <Groceries api={api} onSettings={openSettings} />
+              ? <Groceries api={api} push={push} onSettings={openSettings} />
               : <Wishlist key={tab} api={api} list={tab} who={current.who!} title={current.title} onSettings={openSettings} />}
           </View>
         </KeyboardAvoidingView>
@@ -112,7 +117,7 @@ function Main() {
             );
           })}
         </View>
-        <Settings api={api} visible={settings} onClose={() => setSettings(false)} />
+        <Settings api={api} push={push} visible={settings} onClose={() => setSettings(false)} />
       </View>
     </ToastProvider>
   );

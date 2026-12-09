@@ -6,12 +6,13 @@ import { Api, Item } from '../sync';
 import { groceryEmoji } from '../groceryEmoji';
 import { useToast } from '../components/Toast';
 import { Header } from '../components/Header';
+import type { PushApi } from '../notifications';
 import { tap } from '../haptics';
 import { C, R, shadow } from '../theme';
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export function Groceries({ api, onSettings }: { api: Api; onSettings: () => void }) {
+export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; onSettings: () => void }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -82,6 +83,26 @@ export function Groceries({ api, onSettings }: { api: Api; onSettings: () => voi
           <Text style={s.addText}>Add</Text>
         </Pressable>
       </View>
+      {!push.asked && (push.status === 'off' || push.status === 'blocked') && (
+        <View style={s.ask}>
+          <Text style={{ fontSize: 22 }}>🔔</Text>
+          {push.status === 'blocked' ? (
+            <Text style={s.askText}>Notifications are blocked on this phone. Tap ⚙️ to see how to allow them.</Text>
+          ) : (
+            <>
+              <Text style={s.askText}>
+                {push.note ?? `Get a notification when ${api.who === 'her' ? 'he' : 'she'} adds something?`}
+              </Text>
+              <Pressable style={s.askBtn} onPress={push.enable} disabled={push.busy}>
+                <Text style={s.askBtnText}>{push.busy ? '…' : push.note ? 'Try again' : 'Turn on'}</Text>
+              </Pressable>
+            </>
+          )}
+          <Pressable hitSlop={10} onPress={push.notNow} accessibilityLabel="Not now">
+            <Text style={s.x}>✕</Text>
+          </Pressable>
+        </View>
+      )}
       {suggestions.length > 0 && (
         <View style={s.chips}>
           {suggestions.map((b) => (
@@ -164,6 +185,13 @@ export const s = StyleSheet.create({
   chip: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, borderRadius: R.pill, paddingVertical: 8, paddingHorizontal: 12 },
   chipText: { color: C.muted, fontSize: 15 },
   empty: { alignItems: 'center', paddingVertical: 40 },
+  ask: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: R.lg,
+    paddingVertical: 10, paddingHorizontal: 14, marginBottom: 10, borderWidth: 1, borderColor: C.pinkLine,
+  },
+  askText: { flex: 1, color: C.text, fontSize: 15, lineHeight: 20 },
+  askBtn: { backgroundColor: C.pink, borderRadius: R.pill, paddingVertical: 8, paddingHorizontal: 14 },
+  askBtnText: { color: '#fff', fontWeight: '800' },
   emptyTitle: { fontSize: 18, fontWeight: '700', color: C.text, marginTop: 8 },
   emptyText: { color: C.muted, textAlign: 'center', marginTop: 6, lineHeight: 21 },
 });

@@ -44,3 +44,39 @@ self.addEventListener('fetch', (event) => {
     })),
   );
 });
+
+// ---------- Notifications (Web Push) ----------
+// The server sends { title, body, data }. Always show something: iPhone stops delivering
+// to apps that receive pushes without showing them.
+self.addEventListener('push', (event) => {
+  let msg = {};
+  try {
+    msg = event.data ? event.data.json() : {};
+  } catch {
+    msg = { body: event.data ? event.data.text() : '' };
+  }
+  event.waitUntil(
+    self.registration.showNotification(msg.title || 'Our Lists', {
+      body: msg.body || '',
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      data: msg.data || {},
+    }),
+  );
+});
+
+// Tapping it opens the app on the grocery list (or brings the open app to the front).
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((open) => {
+      for (const client of open) {
+        if ('focus' in client) {
+          client.postMessage({ type: 'open-groceries' });
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(self.registration.scope);
+    }),
+  );
+});

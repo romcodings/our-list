@@ -55,11 +55,27 @@ export function useOurLists() {
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Groceries just added here, waiting to be announced to the other phone.
+  const toAnnounce = useRef<{ household: string; who: Who | null; ids: string[] } | null>(null);
+  const announceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boughtAt = useRef(new Map<string, number>());
 
   const flash = (msg: string) => {
     setError(msg);
     setTimeout(() => setError((cur) => (cur === msg ? null : cur)), 4000);
   };
+
+  // Tell the other phone (a notification) about new groceries. A few added in a row are
+  // sent together. The server skips anything already bought or removed by then.
+  const announceNow = useCallback(() => {
+    if (announceTimer.current) clearTimeout(announceTimer.current);
+    const batch = toAnnounce.current;
+    toAnnounce.current = null;
+    if (!batch?.ids.length) return;
+    supabase.functions.invoke('notify', {
+      body: { action: 'added', household: batch.household, items: batch.ids, who: batch.who },
+    }).catch(() => {});
+  }, []);
 
   // Start up: show the saved copy at once, then check with the server.
   const boot = useCallback(async () => {
@@ -143,7 +159,10 @@ export function useOurLists() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, schedule)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'avatars' }, schedule)
       .subscribe();
-    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') refresh();
+      else announceNow();
+    });
     const onWeb = Platform.OS === 'web' && typeof window !== 'undefined';
     const back = () => refresh();
     const gone = () => setOffline(true);
@@ -154,7 +173,7 @@ export function useOurLists() {
       if (onWeb) { window.removeEventListener('online', back); window.removeEventListener('offline', gone); }
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
     };
-  }, [hid, refresh]);
+  }, [hid, refresh, announceNow]);
 
   // Keep a copy on the device so the app opens instantly and works to read offline.
   useEffect(() => {
@@ -169,6 +188,16 @@ export function useOurLists() {
       flash("Couldn't save. Check your connection.");
       refresh();
     }
+    return !error;
+  };
+
+  const announce = (id: string) => {
+    if (!household) return;
+    const batch = toAnnounce.current ?? { household: household.id, who, ids: [] };
+    batch.ids.push(id);
+    toAnnounce.current = batch;
+    if (announceTimer.current) clearTimeout(announceTimer.current);
+    announceTimer.current = setTimeout(announceNow, 2000);
   };
 
   const add = (list: ListKey, fields: Partial<Item> & { title: string }) => {
@@ -178,12 +207,22 @@ export function useOurLists() {
       created_at: new Date().toISOString(), ...fields,
     };
     setItems((prev) => [item, ...prev]);
-    run(supabase.from('items').insert(item));
+    run(supabase.from('items').insert(item)).then((ok) => {
+      if (ok && list === 'groceries') announce(item.id);
+    });
   };
 
   const update = (id: string, patch: Partial<Item>) => {
+    const before = items.find((i) => i.id === id);
     setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-    run(supabase.from('items').update(patch).eq('id', id));
+    const grocery = before?.list === 'groceries';
+    if (grocery && patch.done === true) boughtAt.current.set(id, Date.now());
+    // Back on the list. (Not when it was ticked by mistake a moment ago and is just being unticked.)
+    const readded = grocery && before?.done && patch.done === false
+      && Date.now() - (boughtAt.current.get(id) ?? 0) > 15000;
+    run(supabase.from('items').update(patch).eq('id', id)).then((ok) => {
+      if (ok && readded) announce(id);
+    });
   };
 
   const remove = (ids: string[]) => {

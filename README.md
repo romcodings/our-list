@@ -16,6 +16,9 @@ A shared app for two:
   database, so it shows on both phones.
 - **Works offline**: the lists are saved on the phone, so the app opens and shows them with
   no signal (the iPhone version too, once it has been opened online once).
+- **Notifications**: when one of you adds groceries, the other's phone gets "🛒 She added to
+  groceries · Milk and eggs". Turn it on from the card on the grocery list or under ⚙️.
+  (Needs the one-time setup below.)
 - **Update notice**: when a newer Android build is published, the app shows
   "A new version is ready" with a button to install it.
 
@@ -68,6 +71,31 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
 
 The code is always available under ⚙️.
 
+### 5. Notifications (optional, one time)
+
+Both phones get notified through a small Supabase function (`supabase/functions/notify`).
+The iPhone needs nothing extra. Android needs Firebase, Google's free notification service.
+
+1. **Database:** in Supabase **SQL Editor**, run [`supabase/3-notifications.sql`](supabase/3-notifications.sql).
+2. **Let GitHub upload the function:** in Supabase, open your account menu → **Access Tokens**
+   (supabase.com/dashboard/account/tokens) → **Generate new token**, name it `github`, copy it.
+   In GitHub: repository **Settings → Secrets and variables → Actions → New repository secret**,
+   name `SUPABASE_ACCESS_TOKEN`, paste, **Add secret**.
+3. **Firebase (Android):**
+   1. Go to [console.firebase.google.com](https://console.firebase.google.com), **Create a project**
+      (any name, Google Analytics off).
+   2. In the project: **Add app → Android**. Package name: `app.ourlists`. **Register app**, then
+      **Download google-services.json**. You can skip the remaining steps of that wizard.
+   3. Open `google-services.json` in a text editor, copy all of it, and add it as another GitHub
+      secret named `GOOGLE_SERVICES_JSON`.
+   4. In Firebase: ⚙️ **Project settings → Service accounts → Generate new private key**. This
+      downloads another `.json` file. Keep it private.
+   5. In Supabase: **Edge Functions → Secrets**, add Key `FCM_SERVICE_ACCOUNT` and paste the whole
+      content of that file as the Value. **Save**.
+4. In GitHub **Actions → Build app → Run workflow**. When it's done, install the new APK.
+5. On each phone, tap **Turn on** on the grocery list (on iPhone, from the home-screen app), then
+   ⚙️ → **Send a test**.
+
 ## Updating the app
 
 Push a change to `main`. The iPhone version updates by itself the next time it opens online.
@@ -93,7 +121,12 @@ npx expo start         # scan the QR code with the Expo Go app
 - `src/sync.ts`: sign-in, the shared space, live sync and the offline copy.
 - `src/groceryEmoji.ts`: picks an emoji for a grocery name.
 - `src/updates.ts`: checks GitHub for a newer Android build.
-- `public/sw.js`: lets the iPhone home-screen app open without internet.
+- `public/sw.js`: lets the iPhone home-screen app open without internet, and shows its
+  notifications.
+- `src/notifications.ts`, `src/push.ts` (Android), `src/push.web.ts` (iPhone): turning
+  notifications on and off.
+- `supabase/functions/notify`: sends the notifications (Web Push to the iPhone, Firebase to
+  Android). GitHub deploys it on every push once `SUPABASE_ACCESS_TOKEN` is set.
 - `src/linkInfo.ts`: reads product name, price, currency and picture from a store page.
   The Android app reads the page directly; the web version asks the database to download it
   (`fetch_page` in `2-link-reader.sql`), because browsers block reading other websites.

@@ -4,5 +4,6 @@ const expoConfig = require('eslint-config-expo/flat');
 
 module.exports = defineConfig([
   expoConfig,
-  { ignores: ['dist/*', 'android/*', 'ios/*'] },
+  // supabase/functions runs on Deno (Supabase Edge Functions) and is checked separately.
+  { ignores: ['dist/*', 'android/*', 'ios/*', 'supabase/functions/*'] },
 ]);

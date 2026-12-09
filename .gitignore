@@ -45,3 +45,6 @@ yarn-error.*
 
 # local settings
 .env
+
+# Firebase config: written by the GitHub build from the GOOGLE_SERVICES_JSON secret
+google-services.json

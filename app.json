@@ -39,6 +39,14 @@
           "cameraPermission": false,
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#E8567A",
+          "defaultChannel": "groceries"
+        }
       ]
     ]
   }
