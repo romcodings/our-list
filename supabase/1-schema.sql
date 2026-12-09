@@ -38,6 +38,15 @@ create table if not exists public.avatars (
   primary key (household_id, who)
 );
 
+-- Newer Supabase projects don't expose new tables automatically, so grant the
+-- signed-in app role exactly what it needs. Row-level security below still limits
+-- every row to the people who joined that household.
+grant usage on schema public to authenticated;
+grant select on public.households to authenticated;
+grant select on public.members to authenticated;
+grant select, insert, update, delete on public.items to authenticated;
+grant select, insert, update, delete on public.avatars to authenticated;
+
 -- Only people who joined a household can see or change its items.
 alter table public.households enable row level security;
 alter table public.members enable row level security;
@@ -111,6 +120,7 @@ begin
   return h;
 end $$;
 
+grant execute on function public.is_member(uuid) to authenticated;
 revoke execute on function public.create_household() from public, anon;
 revoke execute on function public.join_household(text) from public, anon;
 grant execute on function public.create_household() to authenticated;
