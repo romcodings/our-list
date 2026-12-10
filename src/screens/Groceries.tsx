@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text,
   TextInput, View,
@@ -9,23 +9,36 @@ import { groceryEmoji } from '../groceryEmoji';
 import { currencySymbol, extractUrl, fetchLinkInfo, hostOf, productName } from '../linkInfo';
 import { useToast } from '../components/Toast';
 import { Header } from '../components/Header';
+import { Avatar } from '../components/Avatar';
+import { EditItem, splitAmount, withAmount } from '../components/EditItem';
 import type { PushApi } from '../notifications';
+import { alignStart, dirStyle, t, useLang } from '../i18n';
 import { tap } from '../haptics';
 import { C, R, shadow } from '../theme';
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+// After "I'm at the store", don't send it again for 20 minutes (kept across tab switches).
+const STORE_QUIET_MS = 20 * 60 * 1000;
+let storeToldUntil = 0;
 
 export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; onSettings: () => void }) {
   const toast = useToast();
+  const { rtl } = useLang();
   const [text, setText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [reading, setReading] = useState(false);
   const [viewId, setViewId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [recentlyTold, setRecentlyTold] = useState(() => storeToldUntil > Date.now());
+  const storeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const all = api.items.filter((i) => i.list === 'groceries');
   const need = all.filter((i) => !i.done);
   const bought = all.filter((i) => i.done);
   const viewing = all.find((i) => i.id === viewId);
+  const editing = all.find((i) => i.id === editId);
+  const toHer = api.who !== 'her'; // who gets told: the other person
+  const start = alignStart(rtl);
 
   // A product link: read its name and picture, so it's clear exactly what to buy.
   const addLink = async (raw: string, url: string) => {
@@ -33,8 +46,8 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
     tap();
     const existing = all.find((i) => i.url === url);
     if (existing) {
-      if (existing.done) api.update(existing.id, { done: false });
-      else toast('Already on the list');
+      if (existing.done) api.update(existing.id, { done: false, added_by: api.who });
+      else toast(t('Already on the list'));
       return;
     }
     setReading(true);
@@ -50,7 +63,8 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
     });
   };
 
-  // "milk, eggs, bread" adds three items. Things bought before come back instead of duplicating.
+  // "milk, eggs, bread" adds three items; "milk x2" adds milk with ×2.
+  // Things bought before come back instead of duplicating.
   const add = (raw = text) => {
     const url = extractUrl(raw);
     if (url) { addLink(raw.trim(), url); return; }
@@ -59,35 +73,66 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
     setText('');
     tap();
     for (const name of names) {
-      const existing = all.find((i) => same(i.title, name));
+      const { title, amount } = api.extras ? splitAmount(name) : { title: name, amount: null };
+      const existing = all.find((i) => same(i.title, title));
       if (existing) {
-        if (existing.done) api.update(existing.id, { done: false });
+        const patch: Partial<Item> = {};
+        if (existing.done) Object.assign(patch, { done: false, added_by: api.who });
+        if (amount) patch.note = withAmount(existing.note, amount);
+        if (Object.keys(patch).length) api.update(existing.id, patch);
+        else if (names.length === 1) toast(t('Already on the list'));
       } else {
-        api.add('groceries', { title: name });
+        api.add('groceries', { title, note: amount && amount > 1 ? `×${amount}` : null });
       }
     }
   };
 
   const paste = async () => {
-    const t = await Clipboard.getStringAsync().catch(() => '');
-    if (!t) { toast('Nothing to paste. Copy a product link first.'); return; }
-    if (extractUrl(t)) add(t); else setText(t);
+    const clip = await Clipboard.getStringAsync().catch(() => '');
+    if (!clip) { toast(t('Nothing to paste. Copy a product link first.')); return; }
+    if (extractUrl(clip)) add(clip); else setText(clip);
   };
 
   const toggle = (item: Item) => {
     tap();
-    api.update(item.id, { done: !item.done });
+    api.update(item.id, item.done ? { done: false, added_by: api.who } : { done: true });
   };
 
   const remove = (item: Item) => {
     api.remove([item.id]);
-    toast(`Removed “${item.title}”`, () => api.restore([item]));
+    toast(t('Removed “{x}”', { x: item.title }), () => api.restore([item]));
   };
 
   const clearBought = () => {
     const gone = bought;
     api.remove(gone.map((b) => b.id));
-    toast(`Cleared ${gone.length} item${gone.length === 1 ? '' : 's'}`, () => api.restore(gone));
+    toast(gone.length === 1 ? t('Cleared 1 item') : t('Cleared {n} items', { n: gone.length }), () => api.restore(gone));
+  };
+
+  // "I'm at the store": a few seconds to undo a mistaken tap, then the other phone is told.
+  const knows = toHer ? t('✓ She knows') : t('✓ He knows');
+  const atStore = () => {
+    if (recentlyTold) { toast(knows); return; }
+    if (storeTimer.current) return;
+    tap();
+    const cancel = () => {
+      if (storeTimer.current) clearTimeout(storeTimer.current);
+      storeTimer.current = null;
+    };
+    toast(toHer ? t("Telling her you're at the store…") : t("Telling him you're at the store…"), cancel);
+    storeTimer.current = setTimeout(async () => {
+      storeTimer.current = null;
+      const r = await api.atStore();
+      if (!r) toast(t("Couldn't send. Check your connection."));
+      else if (r.sent > 0) {
+        storeToldUntil = Date.now() + STORE_QUIET_MS;
+        setRecentlyTold(true);
+        setTimeout(() => setRecentlyTold(false), STORE_QUIET_MS);
+        toast(toHer ? t("Sent ✓ She'll get a notification.") : t("Sent ✓ He'll get a notification."));
+      } else {
+        toast(toHer ? t("She hasn't turned on notifications yet.") : t("He hasn't turned on notifications yet."));
+      }
+    }, 4000);
   };
 
   // While typing, offer matching things you've bought before.
@@ -106,39 +151,48 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
     <View style={{ flex: 1 }}>
       <Header
         icon={<Text style={{ fontSize: 24 }}>🛒</Text>}
-        title="We ran out of"
-        subtitle={need.length ? `${need.length} to buy` : 'All stocked up'}
+        title={t('We ran out of')}
+        subtitle={need.length ? t('{n} to buy', { n: need.length }) : t('All stocked up')}
+        extra={(
+          <Pressable style={[s.store, recentlyTold && s.storeDone]} onPress={atStore} hitSlop={6}>
+            <Text style={[s.storeText, recentlyTold && { color: C.green }]} numberOfLines={1}>
+              {recentlyTold ? knows : t("🛒 I'm at the store")}
+            </Text>
+          </Pressable>
+        )}
         onSettings={onSettings}
       />
       <View style={s.addRow}>
         <TextInput
-          style={s.input} value={text} onChangeText={setText}
-          placeholder="Milk, eggs… or a link" placeholderTextColor={C.faint}
+          style={[s.input, start]} value={text} onChangeText={setText}
+          placeholder={t('Milk, eggs… or a link')} placeholderTextColor={C.faint}
           onSubmitEditing={(e) => add(e.nativeEvent.text)} returnKeyType="done" submitBehavior="submit"
         />
-        <Pressable style={s.pasteBtn} onPress={paste} accessibilityLabel="Paste link">
-          <Text style={s.pasteText}>Paste</Text>
+        <Pressable style={s.pasteBtn} onPress={paste} accessibilityLabel={t('Paste link')}>
+          <Text style={s.pasteText}>{t('Paste')}</Text>
         </Pressable>
-        <Pressable style={s.addBtn} onPress={() => add()} accessibilityLabel="Add">
-          <Text style={s.addText}>Add</Text>
+        <Pressable style={s.addBtn} onPress={() => add()} accessibilityLabel={t('Add')}>
+          <Text style={s.addText}>{t('Add')}</Text>
         </Pressable>
       </View>
       {!push.asked && (push.status === 'off' || push.status === 'blocked') && (
         <View style={s.ask}>
           <Text style={{ fontSize: 22 }}>🔔</Text>
           {push.status === 'blocked' ? (
-            <Text style={s.askText}>Notifications are blocked on this phone. Tap ⚙️ to see how to allow them.</Text>
+            <Text style={[s.askText, start]}>{t('Notifications are blocked on this phone. Tap ⚙️ to see how to allow them.')}</Text>
           ) : (
             <>
-              <Text style={s.askText}>
-                {push.note ?? `Get a notification when ${api.who === 'her' ? 'he' : 'she'} adds something?`}
+              <Text style={[s.askText, start]}>
+                {push.note ?? (toHer
+                  ? t('Get a notification when she adds something?')
+                  : t('Get a notification when he adds something?'))}
               </Text>
               <Pressable style={s.askBtn} onPress={push.enable} disabled={push.busy}>
-                <Text style={s.askBtnText}>{push.busy ? '…' : push.note ? 'Try again' : 'Turn on'}</Text>
+                <Text style={s.askBtnText}>{push.busy ? '…' : push.note ? t('Try again') : t('Turn on')}</Text>
               </Pressable>
             </>
           )}
-          <Pressable hitSlop={10} onPress={push.notNow} accessibilityLabel="Not now">
+          <Pressable hitSlop={10} onPress={push.notNow} accessibilityLabel={t('Not now')}>
             <Text style={s.x}>✕</Text>
           </Pressable>
         </View>
@@ -161,52 +215,52 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
         {reading && (
           <View style={[s.card, s.row, { marginBottom: 10 }]}>
             <ActivityIndicator color={C.pink} />
-            <Text style={[s.rowText, { color: C.muted }]}>Reading the link…</Text>
+            <Text style={[s.rowText, start, { flex: 1, color: C.muted }]}>{t('Reading the link…')}</Text>
           </View>
         )}
         {need.length === 0 && !reading ? (
           <View style={s.empty}>
             <Text style={{ fontSize: 44 }}>🎉</Text>
-            <Text style={s.emptyTitle}>Nothing missing</Text>
+            <Text style={s.emptyTitle}>{t('Nothing missing')}</Text>
             <Text style={s.emptyText}>
-              When something runs out, add it here.{'\n'}You can add a few at once with commas.{'\n'}
-              Paste a product link to show its picture.
+              {t('When something runs out, add it here.')}{'\n'}{t('You can add a few at once with commas.')}{'\n'}
+              {t('Paste a product link to show its picture.')}
             </Text>
           </View>
         ) : need.length > 0 && (
           <View style={s.card}>
             {need.map((item, i) => (
-              <Pressable key={item.id} style={[s.row, i > 0 && s.rowLine]} onPress={() => toggle(item)}>
-                <View style={s.circle} />
-                {linked(item) ? (
-                  <Pressable onPress={() => setViewId(item.id)} accessibilityLabel={`Show ${item.title}`}>
+              <View key={item.id} style={[s.row, i > 0 && s.rowLine]}>
+                <Pressable style={s.tick} hitSlop={{ top: 14, bottom: 14, left: 14, right: 4 }} onPress={() => toggle(item)}
+                  accessibilityRole="checkbox" accessibilityLabel={t('Mark {x} as bought', { x: item.title })}>
+                  <View style={s.circle} />
+                  {!linked(item) && <Text style={s.rowEmoji}>{groceryEmoji(item.title) ?? '•'}</Text>}
+                </Pressable>
+                {linked(item) && (
+                  <Pressable onPress={() => setViewId(item.id)} accessibilityLabel={t('Show {x}', { x: item.title })}>
                     <Thumb item={item} size={48} />
                   </Pressable>
-                ) : (
-                  <Text style={s.rowEmoji}>{groceryEmoji(item.title) ?? '•'}</Text>
                 )}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.rowText} numberOfLines={linked(item) ? 2 : undefined}>{item.title}</Text>
-                  {linked(item) && <Text style={s.rowSub} numberOfLines={1}>{details(item)}</Text>}
-                </View>
-                <Pressable hitSlop={12} onPress={() => remove(item)} accessibilityLabel={`Remove ${item.title}`}>
+                <Pressable style={s.rowMain} onPress={() => setEditId(item.id)}>
+                  <Text style={[s.rowText, start]} numberOfLines={linked(item) ? 2 : undefined}>{item.title}</Text>
+                  {item.note ? <Text style={[s.rowNote, start]}>{item.note}</Text> : null}
+                  {linked(item) && <Text style={[s.rowSub, start]} numberOfLines={1}>{details(item)}</Text>}
+                </Pressable>
+                {item.added_by ? <Avatar who={item.added_by} avatars={api.avatars} size={22} /> : null}
+                <Pressable hitSlop={12} onPress={() => remove(item)} accessibilityLabel={t('Remove {x}', { x: item.title })}>
                   <Text style={s.x}>✕</Text>
                 </Pressable>
-              </Pressable>
+              </View>
             ))}
           </View>
         )}
-        {need.length > 0 && (
-          <Text style={s.hint}>
-            {need.some(linked) ? 'Tap an item once bought · tap a picture to see it big' : 'Tap an item when you’ve bought it'}
-          </Text>
-        )}
+        {need.length > 0 && <Text style={s.hint}>{t('Tap ○ when it’s bought · tap a name to edit')}</Text>}
 
         {bought.length > 0 && (
           <>
             <View style={s.sectionHead}>
-              <Text style={s.section}>Bought · tap to add back</Text>
-              <Pressable hitSlop={10} onPress={clearBought}><Text style={s.clear}>Clear</Text></Pressable>
+              <Text style={s.section}>{t('Bought · tap to add back')}</Text>
+              <Pressable hitSlop={10} onPress={clearBought}><Text style={s.clear}>{t('Clear')}</Text></Pressable>
             </View>
             <View style={s.chips}>
               {bought.map((b) => (
@@ -223,25 +277,28 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
         )}
       </ScrollView>
 
+      {editing && <EditItem key={editing.id} item={editing} api={api} onClose={() => setEditId(null)} />}
+
       <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewId(null)}>
-        <Pressable style={s.viewBack} onPress={() => setViewId(null)}>
+        <Pressable style={[s.viewBack, dirStyle(rtl)]} onPress={() => setViewId(null)}>
           {viewing && (
             <Pressable style={s.viewCard} onPress={() => {}}>
               <Thumb item={viewing} size={260} />
               <Text style={s.viewTitle} selectable>{viewing.title}</Text>
+              {viewing.note ? <Text style={[s.rowNote, { textAlign: 'center' }]}>{viewing.note}</Text> : null}
               {details(viewing) ? <Text style={s.viewSub}>{details(viewing)}</Text> : null}
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 16, alignSelf: 'stretch' }}>
                 {viewing.url ? (
                   <Pressable style={[s.viewBtn, s.viewBtnGhost]} onPress={() => Linking.openURL(viewing.url!)}>
-                    <Text style={[s.viewBtnText, { color: C.pinkDark }]}>Open link ↗</Text>
+                    <Text style={[s.viewBtnText, { color: C.pinkDark }]}>{t('Open link ↗')}</Text>
                   </Pressable>
                 ) : null}
                 <Pressable style={s.viewBtn} onPress={() => { toggle(viewing); setViewId(null); }}>
-                  <Text style={s.viewBtnText}>{viewing.done ? '↺ Add back' : '✓ Bought'}</Text>
+                  <Text style={s.viewBtnText}>{viewing.done ? t('↺ Add back') : t('✓ Bought')}</Text>
                 </Pressable>
               </View>
               <Pressable hitSlop={10} onPress={() => setViewId(null)} style={{ marginTop: 14 }}>
-                <Text style={s.clear}>Close</Text>
+                <Text style={s.clear}>{t('Close')}</Text>
               </Pressable>
             </Pressable>
           )}
@@ -292,7 +349,10 @@ export const s = StyleSheet.create({
   rowLine: { borderTopWidth: 1, borderTopColor: C.line },
   circle: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: C.pink },
   rowEmoji: { fontSize: 20, width: 26, textAlign: 'center', color: C.faint },
-  rowText: { flex: 1, fontSize: 17, color: C.text },
+  tick: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rowMain: { flex: 1, minWidth: 0 },
+  rowText: { fontSize: 17, color: C.text },
+  rowNote: { fontSize: 14, color: C.pinkDark, fontWeight: '600', marginTop: 2 },
   rowSub: { fontSize: 13, color: C.muted, marginTop: 2 },
   thumb: { backgroundColor: '#fff', borderWidth: 1, borderColor: C.line },
   thumbEmpty: { backgroundColor: C.pinkSoft, borderColor: C.pinkSoft, alignItems: 'center', justifyContent: 'center' },
@@ -312,6 +372,11 @@ export const s = StyleSheet.create({
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 22, marginBottom: 10 },
   section: { color: C.muted, fontWeight: '700', fontSize: 13, textTransform: 'uppercase', letterSpacing: 0.4 },
   clear: { color: C.pink, fontWeight: '700' },
+  store: {
+    alignSelf: 'flex-start', backgroundColor: C.pinkSoft, borderRadius: R.pill, paddingVertical: 4, paddingHorizontal: 10,
+  },
+  storeDone: { backgroundColor: C.greenSoft },
+  storeText: { color: C.pinkDark, fontWeight: '700', fontSize: 13 },
   chip: {
     flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', backgroundColor: '#fff',
     borderWidth: 1, borderColor: C.line, borderRadius: R.pill, paddingVertical: 8, paddingHorizontal: 12,

@@ -3,6 +3,7 @@
 // Called by the app (signed in) with one of:
 //   { action: 'key' }                                  -> the public key the iPhone app signs up with
 //   { action: 'added', household, items: [ids], who }  -> notify the other person's phones
+//   { action: 'shopping', household, who }             -> "I'm at the store" to the other person
 //   { action: 'test', household }                      -> notify this person's own phones
 //
 // Needs supabase/3-notifications.sql. For the Android app it also needs the secret
@@ -63,11 +64,26 @@ async function vapidKeys(): Promise<VapidKeys> {
 
 type Device = {
   token: string; kind: 'fcm' | 'web'; who: string | null; user_id: string;
-  p256dh: string | null; auth: string | null;
+  p256dh: string | null; auth: string | null; lang?: string | null;
 };
+type Who = 'her' | 'him';
+type GroceryRow = { title: string; note?: string | null; image?: string | null };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PERSON = { her: 'She', him: 'He' } as const;
+
+/** "milk", "milk and eggs", "milk, eggs and bread", "milk, eggs, bread and 2 more" */
+export function listText(titles: string[], lang = 'en'): string {
+  const t = titles.map((x) => x.trim().replace(/\s+/g, ' ').slice(0, 60)).filter(Boolean);
+  if (t.length <= 1) return t[0] ?? '';
+  if (lang === 'he') {
+    // Hebrew "and" is a ו joined to the word ("ולחם"), or "ו-" before a non-Hebrew word.
+    const and = (w: string) => (/^[֐-׿]/.test(w) ? `ו${w}` : `ו-${w}`);
+    if (t.length > 4) return `${t.slice(0, 3).join(', ')} ועוד ${t.length - 3}`;
+    return `${t.slice(0, -1).join(', ')} ${and(t[t.length - 1])}`;
+  }
+  if (t.length > 4) return `${t.slice(0, 3).join(', ')} and ${t.length - 3} more`;
+  return `${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}`;
+}
 
 /** A product picture from a pasted link, if it is a normal web address. */
 export function pictureUrl(image?: string | null): string | undefined {
@@ -79,18 +95,45 @@ export function pictureUrl(image?: string | null): string | undefined {
   }
 }
 
-/** "milk", "milk and eggs", "milk, eggs and bread", "milk, eggs, bread and 2 more" */
-export function listText(titles: string[]): string {
-  const t = titles.map((x) => x.trim().replace(/\s+/g, ' ').slice(0, 60)).filter(Boolean);
-  if (t.length <= 1) return t[0] ?? '';
-  if (t.length > 4) return `${t.slice(0, 3).join(', ')} and ${t.length - 3} more`;
-  return `${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}`;
+const named = (i: GroceryRow) => (i.note ? `${i.title} (${i.note.slice(0, 40)})` : i.title);
+const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+
+/** The notification text, in the language of the phone it goes to. */
+export function words(
+  kind: 'added' | 'shopping' | 'test', lang: string, from: Who | null, to: string | null, items: GroceryRow[],
+): Message {
+  const he = lang === 'he';
+  const list = cap(listText(items.map(named), lang));
+  if (kind === 'test') {
+    return he
+      ? { title: '🔔 ההתראות פועלות', body: 'כך תיראה התראה כשמשהו יתווסף לקניות.' }
+      : { title: '🔔 Notifications are on', body: "You'll get one like this when something is added to groceries." };
+  }
+  if (kind === 'added') {
+    const title = he
+      ? { her: '🛒 היא הוסיפה לקניות', him: '🛒 הוא הוסיף לקניות', none: '🛒 נוסף לקניות' }[from ?? 'none']
+      : { her: '🛒 She added to groceries', him: '🛒 He added to groceries', none: '🛒 Someone added to groceries' }[from ?? 'none'];
+    return { title, body: list };
+  }
+  // At the store: ask the other person what else is needed.
+  if (he) {
+    const title = { her: '🛒 היא בסופר', him: '🛒 הוא בסופר', none: '🛒 מישהו בסופר' }[from ?? 'none'];
+    const female = to === 'her';
+    const body = items.length
+      ? `${female ? 'צריכה' : 'צריך'} עוד משהו? ברשימה: ${list}`
+      : female ? 'צריכה משהו? הוסיפי לרשימה עכשיו.' : 'צריך משהו? הוסף לרשימה עכשיו.';
+    return { title, body };
+  }
+  const title = { her: "🛒 She's at the store", him: "🛒 He's at the store", none: "🛒 Someone's at the store" }[from ?? 'none'];
+  const body = items.length ? `Need anything else? On the list: ${list}` : 'Need anything? Add it to the list now.';
+  return { title, body };
 }
 
-async function send(devices: Device[], msg: Message) {
+async function send(devices: Device[], messageFor: (d: Device) => Message) {
   const sa = devices.some((d) => d.kind === 'fcm') ? serviceAccount() : null;
   const vapid = devices.some((d) => d.kind === 'web') ? await vapidKeys() : null;
   const results = await Promise.all(devices.map(async (d): Promise<SendResult & { d: Device }> => {
+    const msg = messageFor(d);
     try {
       if (d.kind === 'web' && vapid && d.p256dh && d.auth) {
         // Sign as this Supabase project (push services may use it as a contact address).
@@ -119,6 +162,9 @@ async function send(devices: Device[], msg: Message) {
   };
 }
 
+// "At the store" at most once a minute per person (per running copy of this function).
+const lastShopping = new Map<string, number>();
+
 export async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply({ error: 'Use POST' }, 405);
@@ -139,44 +185,52 @@ export async function handle(req: Request): Promise<Response> {
     const { data: member } = await membership.limit(1).maybeSingle();
     if (!member) return reply({ error: 'Not part of this list' }, 403);
     const household: string = member.household_id;
+    const who: Who | null = body?.who === 'her' || body?.who === 'him' ? body.who : null;
 
-    const columns = 'token, kind, who, user_id, p256dh, auth';
+    // (select * so this keeps working before 5-notes-and-hebrew.sql adds lang/note.)
     if (body?.action === 'test') {
-      const { data } = await admin.from('push_devices').select(columns)
+      const { data } = await admin.from('push_devices').select('*')
         .eq('household_id', household).eq('user_id', user.id);
       const devices = (data ?? []) as Device[];
       if (!devices.length) return reply({ sent: 0, failed: [], reason: 'This phone has not turned notifications on.' });
-      return reply(await send(devices, {
-        title: '🔔 Notifications are on',
-        body: "You'll get one like this when something is added to groceries.",
-        data: { list: 'groceries' },
-      }));
+      return reply(await send(devices, (d) => words('test', d.lang ?? 'en', null, d.who, [])));
     }
+
+    // The other person's phones: not this phone, and not the same person's other phone.
+    const others = async () => {
+      const { data } = await admin.from('push_devices').select('*')
+        .eq('household_id', household).neq('user_id', user.id);
+      return ((data ?? []) as Device[]).filter((d) => !who || d.who !== who);
+    };
+    const groceries = (ids?: string[]) => {
+      let q = admin.from('items').select('*')
+        .eq('household_id', household).eq('list', 'groceries').eq('done', false);
+      if (ids) q = q.in('id', ids);
+      return q.order('created_at', { ascending: true });
+    };
 
     if (body?.action === 'added') {
       const ids = (Array.isArray(body.items) ? body.items : [])
         .filter((x: unknown) => typeof x === 'string' && UUID.test(x)).slice(0, 30);
       if (!ids.length) return reply({ sent: 0, failed: [] });
-      const { data: items } = await admin.from('items').select('title, image, created_at')
-        .eq('household_id', household).eq('list', 'groceries').eq('done', false).in('id', ids)
-        .order('created_at', { ascending: true });
-      const added = (items ?? []) as { title: string; image: string | null }[];
-      const titles = added.map((i) => i.title);
-      if (!titles.length) return reply({ sent: 0, failed: [] });
-
-      const who: 'her' | 'him' | null = body.who === 'her' || body.who === 'him' ? body.who : null;
-      const { data } = await admin.from('push_devices').select(columns)
-        .eq('household_id', household).neq('user_id', user.id);
-      // Not this phone, and not the same person's other phone.
-      const devices = ((data ?? []) as Device[]).filter((d) => !who || d.who !== who);
+      const { data: items } = await groceries(ids);
+      const added = (items ?? []) as GroceryRow[];
+      if (!added.length) return reply({ sent: 0, failed: [] });
+      const devices = await others();
       if (!devices.length) return reply({ sent: 0, failed: [] });
-      const text = listText(titles);
-      return reply(await send(devices, {
-        title: `🛒 ${who ? PERSON[who] : 'Someone'} added to groceries`,
-        body: text.charAt(0).toUpperCase() + text.slice(1),
-        image: added.length === 1 ? pictureUrl(added[0].image) : undefined,
-        data: { list: 'groceries' },
-      }));
+      const image = added.length === 1 ? pictureUrl(added[0].image) : undefined;
+      return reply(await send(devices, (d) => ({ ...words('added', d.lang ?? 'en', who, d.who, added), image })));
+    }
+
+    if (body?.action === 'shopping') {
+      const now = Date.now();
+      if (now - (lastShopping.get(user.id) ?? 0) < 60_000) return reply({ sent: 0, failed: [], reason: 'Just sent.' });
+      lastShopping.set(user.id, now);
+      const devices = await others();
+      if (!devices.length) return reply({ sent: 0, failed: [], nobody: true });
+      const { data: items } = await groceries();
+      const need = ((items ?? []) as GroceryRow[]).slice(-30);
+      return reply(await send(devices, (d) => words('shopping', d.lang ?? 'en', who, d.who, need)));
     }
 
     return reply({ error: 'Unknown action' }, 400);

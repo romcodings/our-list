@@ -9,6 +9,7 @@ import { Avatar } from '../components/Avatar';
 import { buildNumber } from '../updates';
 import type { PushApi } from '../notifications';
 import { inIosBrowser } from './Setup';
+import { Lang, dirStyle, setLang, t, useLang } from '../i18n';
 import { C, R } from '../theme';
 
 const formatCode = (c: string) => c.slice(0, 4) + '-' + c.slice(4);
@@ -16,6 +17,7 @@ const formatCode = (c: string) => c.slice(0, 4) + '-' + c.slice(4);
 export function Settings({ api, push, visible, onClose }: {
   api: Api; push: PushApi; visible: boolean; onClose: () => void;
 }) {
+  const { lang, rtl } = useLang();
   const [copied, setCopied] = useState(false);
   const [picError, setPicError] = useState<string | null>(null);
 
@@ -23,7 +25,7 @@ export function Settings({ api, push, visible, onClose }: {
   const webUrl = Platform.OS === 'web'
     ? window.location.origin + window.location.pathname
     : process.env.EXPO_PUBLIC_WEB_URL;
-  const invite = `Join our lists 💕\nCode: ${code}${webUrl ? `\nApp: ${webUrl}` : ''}`;
+  const invite = `${t('Join our lists 💕')}\n${t('Code')}: ${code}${webUrl ? `\n${t('App')}: ${webUrl}` : ''}`;
 
   const changePicture = async (w: Who) => {
     setPicError(null);
@@ -31,7 +33,7 @@ export function Settings({ api, push, visible, onClose }: {
       const image = await pickAvatar();
       if (image) api.setAvatar(w, image);
     } catch {
-      setPicError('Couldn’t use that picture. Try another one.');
+      setPicError(t('Couldn’t use that picture. Try another one.'));
     }
   };
 
@@ -46,22 +48,22 @@ export function Settings({ api, push, visible, onClose }: {
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose}>
+      <Pressable style={[s.backdrop, dirStyle(rtl)]} onPress={onClose}>
         <Pressable style={s.sheet} onPress={() => {}}>
           <ScrollView contentContainerStyle={{ paddingBottom: 8 }} showsVerticalScrollIndicator={false}>
             <View style={s.grabber} />
 
-            <Text style={s.label}>Your pictures · tap to change</Text>
+            <Text style={s.label}>{t('Your pictures · tap to change')}</Text>
             <View style={s.picRow}>
               {(['her', 'him'] as Who[]).map((w) => (
                 <View key={w} style={{ alignItems: 'center' }}>
-                  <Pressable onPress={() => changePicture(w)} style={s.picCircle} accessibilityLabel={`Change ${w} picture`}>
+                  <Pressable onPress={() => changePicture(w)} style={s.picCircle} accessibilityLabel={t(`Change ${w} picture`)}>
                     <Avatar who={w} avatars={api.avatars} size={76} />
                   </Pressable>
-                  <Text style={s.picName}>{w === 'her' ? 'Her' : 'Him'}</Text>
+                  <Text style={s.picName}>{w === 'her' ? t('Her') : t('Him')}</Text>
                   {api.avatars[w] && (
                     <Pressable hitSlop={8} onPress={() => api.setAvatar(w, null)}>
-                      <Text style={s.picRemove}>Remove</Text>
+                      <Text style={s.picRemove}>{t('Remove')}</Text>
                     </Pressable>
                   )}
                 </View>
@@ -69,50 +71,59 @@ export function Settings({ api, push, visible, onClose }: {
             </View>
             {picError && <Text style={s.err}>{picError}</Text>}
 
-            {api.needsCode && <Text style={s.label}>Connect a phone</Text>}
+            {api.needsCode && <Text style={s.label}>{t('Connect a phone')}</Text>}
             {api.needsCode && <View style={s.box}>
               <Text style={s.code} selectable>{code}</Text>
-              <Text style={s.small}>On the other phone, open the app and enter this code.</Text>
+              <Text style={s.small}>{t('On the other phone, open the app and enter this code.')}</Text>
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-                <Pressable style={[s.btn, { flex: 1 }]} onPress={share}><Text style={s.btnText}>Share</Text></Pressable>
+                <Pressable style={[s.btn, { flex: 1 }]} onPress={share}><Text style={s.btnText}>{t('Share')}</Text></Pressable>
                 <Pressable style={[s.btn, s.btnGhost, { flex: 1 }]}
                   onPress={async () => { await Clipboard.setStringAsync(invite); setCopied(true); }}>
-                  <Text style={[s.btnText, { color: C.pinkDark }]}>{copied ? 'Copied ✓' : 'Copy'}</Text>
+                  <Text style={[s.btnText, { color: C.pinkDark }]}>{copied ? t('Copied ✓') : t('Copy')}</Text>
                 </Pressable>
               </View>
             </View>}
 
-            <Text style={s.label}>Notifications</Text>
+            <Text style={s.label}>{t('Notifications')}</Text>
             <View style={s.box}>
               <Notifications push={push} other={api.who === 'her' ? 'he' : 'she'} />
             </View>
 
-            <Text style={s.label}>This phone belongs to</Text>
+            <Text style={s.label}>{t('This phone belongs to')}</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {(['him', 'her'] as Who[]).map((w) => (
                 <Pressable key={w} onPress={() => api.setWho(w)} style={[s.chip, api.who === w && s.chipOn]}>
-                  <Text style={[s.chipText, api.who === w && { color: '#fff' }]}>{w === 'him' ? '🧑 Him' : '👩 Her'}</Text>
+                  <Text style={[s.chipText, api.who === w && { color: '#fff' }]}>{w === 'him' ? t('🧑 Him') : t('👩 Her')}</Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Text style={s.label}>{t('Language')}</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {([['en', 'English'], ['he', 'עברית']] as [Lang, string][]).map(([l, name]) => (
+                <Pressable key={l} onPress={() => setLang(l)} style={[s.chip, lang === l && s.chipOn]}>
+                  <Text style={[s.chipText, lang === l && { color: '#fff' }]}>{name}</Text>
                 </Pressable>
               ))}
             </View>
 
             {inIosBrowser && (
               <Text style={[s.small, { marginTop: 18 }]}>
-                iPhone tip: in Safari tap the Share button, then “Add to Home Screen” to get the app icon.
+                {t('iPhone tip: in Safari tap the Share button, then “Add to Home Screen” to get the app icon.')}
               </Text>
             )}
-            {buildNumber > 0 && <Text style={s.version}>Version {buildNumber}</Text>}
+            {buildNumber > 0 && <Text style={s.version}>{t('Version {n}', { n: buildNumber })}</Text>}
           </ScrollView>
-          <Pressable style={[s.btn, { marginTop: 10 }]} onPress={onClose}><Text style={s.btnText}>Done</Text></Pressable>
+          <Pressable style={[s.btn, { marginTop: 10 }]} onPress={onClose}><Text style={s.btnText}>{t('Done')}</Text></Pressable>
         </Pressable>
       </Pressable>
     </Modal>
   );
 }
 
-const blockedHelp = Platform.OS === 'android'
-  ? 'To allow them, open your phone’s Settings → Apps → Our Lists → Notifications.'
-  : 'To allow them, open the iPhone Settings → Notifications → Our Lists.';
+const blockedHelp = () => (Platform.OS === 'android'
+  ? t('To allow them, open your phone’s Settings → Apps → Our Lists → Notifications.')
+  : t('To allow them, open the iPhone Settings → Notifications → Our Lists.'));
 
 function Notifications({ push, other }: { push: PushApi; other: 'he' | 'she' }) {
   const { status, busy, note } = push;
@@ -122,14 +133,18 @@ function Notifications({ push, other }: { push: PushApi; other: 'he' | 'she' }) 
   } else if (status === 'on') {
     body = (
       <>
-        <Text style={s.notifyTitle}>🔔 On</Text>
-        <Text style={s.small}>You’ll get a notification when {other} adds groceries.</Text>
+        <Text style={s.notifyTitle}>{t('🔔 On')}</Text>
+        <Text style={s.small}>
+          {other === 'she'
+            ? t('You’ll get a notification when she adds groceries.')
+            : t('You’ll get a notification when he adds groceries.')}
+        </Text>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
           <Pressable style={[s.btn, s.btnGhost, { flex: 1 }]} disabled={busy} onPress={push.test}>
-            <Text style={[s.btnText, { color: C.pinkDark }]}>Send a test</Text>
+            <Text style={[s.btnText, { color: C.pinkDark }]}>{t('Send a test')}</Text>
           </Pressable>
           <Pressable style={[s.btn, s.btnPlain, { flex: 1 }]} disabled={busy} onPress={push.disable}>
-            <Text style={[s.btnText, { color: C.muted }]}>Turn off</Text>
+            <Text style={[s.btnText, { color: C.muted }]}>{t('Turn off')}</Text>
           </Pressable>
         </View>
       </>
@@ -137,19 +152,22 @@ function Notifications({ push, other }: { push: PushApi; other: 'he' | 'she' }) 
   } else if (status === 'off') {
     body = (
       <>
-        <Text style={s.small}>Get a notification when {other} adds something to groceries.</Text>
+        <Text style={s.small}>
+          {other === 'she'
+            ? t('Get a notification when she adds something to groceries.')
+            : t('Get a notification when he adds something to groceries.')}
+        </Text>
         <Pressable style={[s.btn, { marginTop: 12 }]} disabled={busy} onPress={push.enable}>
-          <Text style={s.btnText}>{busy ? 'Turning on…' : '🔔 Turn on'}</Text>
+          <Text style={s.btnText}>{busy ? t('Turning on…') : t('🔔 Turn on')}</Text>
         </Pressable>
       </>
     );
   } else {
     const why = {
-      blocked: `Notifications are blocked for Our Lists. ${blockedHelp}`,
-      install: 'First add Our Lists to your Home Screen: in Safari tap Share, then “Add to Home Screen”. '
-        + 'Open it from there and turn notifications on here.',
-      unsupported: 'This browser can’t show notifications.',
-      'not-ready': 'Notifications aren’t set up in this version of the app yet.',
+      blocked: t('Notifications are blocked for Our Lists. {help}', { help: blockedHelp() }),
+      install: t('First add Our Lists to your Home Screen: in Safari tap Share, then “Add to Home Screen”. Open it from there and turn notifications on here.'),
+      unsupported: t('This browser can’t show notifications.'),
+      'not-ready': t('Notifications aren’t set up in this version of the app yet.'),
     }[status];
     body = <Text style={s.small}>{why}</Text>;
   }

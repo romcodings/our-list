@@ -10,6 +10,7 @@ import { useToast } from '../components/Toast';
 import { Header } from '../components/Header';
 import { Avatar } from '../components/Avatar';
 import { success, tap } from '../haptics';
+import { alignStart, t, useLang } from '../i18n';
 import { C, R, shadow } from '../theme';
 import { s as g } from './Groceries';
 
@@ -17,6 +18,7 @@ export function Wishlist({ api, list, who, title, onSettings }: {
   api: Api; list: ListKey; who: Who; title: string; onSettings: () => void;
 }) {
   const toast = useToast();
+  const start = alignStart(useLang().rtl);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [showGot, setShowGot] = useState(false);
@@ -53,20 +55,20 @@ export function Wishlist({ api, list, who, title, onSettings }: {
   };
 
   const paste = async () => {
-    const t = await Clipboard.getStringAsync().catch(() => '');
-    if (!t) { toast('Nothing to paste. Copy a product link first.'); return; }
-    if (extractUrl(t)) add(t); else setInput(t);
+    const clip = await Clipboard.getStringAsync().catch(() => '');
+    if (!clip) { toast(t('Nothing to paste. Copy a product link first.')); return; }
+    if (extractUrl(clip)) add(clip); else setInput(clip);
   };
 
   const markGot = (item: Item) => {
     success();
     api.update(item.id, { done: true });
-    toast('🎉 Moved to “Got it”', () => api.update(item.id, { done: false }));
+    toast(t('🎉 Moved to “Got it”'), () => api.update(item.id, { done: false }));
   };
 
   const remove = (item: Item) => {
     api.remove([item.id]);
-    toast(`Deleted “${item.title.slice(0, 40)}”`, () => api.restore([item]));
+    toast(t('Deleted “{x}”', { x: item.title.slice(0, 40) }), () => api.restore([item]));
   };
 
   const refresh = async () => {
@@ -76,24 +78,24 @@ export function Wishlist({ api, list, who, title, onSettings }: {
   };
 
   const summary = open.length
-    ? `${open.length} wish${open.length === 1 ? '' : 'es'}${total > 0 ? ` · ${formatAmount(total, mainCurrency)}` : ''}`
-    : 'No wishes yet';
+    ? `${open.length === 1 ? t('1 wish') : t('{n} wishes', { n: open.length })}${total > 0 ? ` · ${formatAmount(total, mainCurrency)}` : ''}`
+    : t('No wishes yet');
 
   return (
     <View style={{ flex: 1 }}>
       <Header icon={<Avatar who={who} avatars={api.avatars} size={46} />} title={title} subtitle={summary} onSettings={onSettings} />
       <View style={g.addRow}>
         <TextInput
-          style={g.input} value={input} onChangeText={setInput}
-          placeholder="Paste a link or a wish" placeholderTextColor={C.faint}
+          style={[g.input, start]} value={input} onChangeText={setInput}
+          placeholder={t('Paste a link or a wish')} placeholderTextColor={C.faint}
           autoCapitalize="none" autoCorrect={false}
           onSubmitEditing={(e) => add(e.nativeEvent.text)} returnKeyType="done"
         />
-        <Pressable style={s.pasteBtn} onPress={paste} accessibilityLabel="Paste link">
-          <Text style={s.pasteText}>Paste</Text>
+        <Pressable style={s.pasteBtn} onPress={paste} accessibilityLabel={t('Paste link')}>
+          <Text style={s.pasteText}>{t('Paste')}</Text>
         </Pressable>
-        <Pressable style={g.addBtn} onPress={() => add()} disabled={loading} accessibilityLabel="Add">
-          <Text style={g.addText}>Add</Text>
+        <Pressable style={g.addBtn} onPress={() => add()} disabled={loading} accessibilityLabel={t('Add')}>
+          <Text style={g.addText}>{t('Add')}</Text>
         </Pressable>
       </View>
 
@@ -105,15 +107,15 @@ export function Wishlist({ api, list, who, title, onSettings }: {
         {loading && (
           <View style={[s.wish, { alignItems: 'center' }]}>
             <View style={[s.thumb, s.thumbEmpty]}><ActivityIndicator color={C.pink} /></View>
-            <Text style={{ color: C.muted }}>Reading the link…</Text>
+            <Text style={{ color: C.muted }}>{t('Reading the link…')}</Text>
           </View>
         )}
         {open.length === 0 && !loading && (
           <View style={g.empty}>
             <Text style={{ fontSize: 44 }}>✨</Text>
-            <Text style={g.emptyTitle}>Start a wishlist</Text>
+            <Text style={g.emptyTitle}>{t('Start a wishlist')}</Text>
             <Text style={g.emptyText}>
-              Copy a product link from any shop, then tap Paste.{'\n'}The name, price and picture fill in by themselves.
+              {t('Copy a product link from any shop, then tap Paste.')}{'\n'}{t('The name, price and picture fill in by themselves.')}
             </Text>
           </View>
         )}
@@ -125,8 +127,8 @@ export function Wishlist({ api, list, who, title, onSettings }: {
         {got.length > 0 && (
           <>
             <Pressable style={g.sectionHead} onPress={() => setShowGot((v) => !v)}>
-              <Text style={g.section}>🎉 Got it · {got.length}</Text>
-              <Text style={g.clear}>{showGot ? 'Hide' : 'Show'}</Text>
+              <Text style={g.section}>{t('🎉 Got it · {n}', { n: got.length })}</Text>
+              <Text style={g.clear}>{showGot ? t('Hide') : t('Show')}</Text>
             </Pressable>
             {showGot && got.map((item) => (
               <WishCard key={item.id} item={item} api={api} fallbackCurrency={mainCurrency}
@@ -142,6 +144,7 @@ export function Wishlist({ api, list, who, title, onSettings }: {
 function WishCard({ item, api, fallbackCurrency, onGot, onDelete }: {
   item: Item; api: Api; fallbackCurrency?: string; onGot: () => void; onDelete: () => void;
 }) {
+  const start = alignStart(useLang().rtl);
   // Drafts exist only while typing; otherwise show the saved (synced) values.
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [priceDraft, setPriceDraft] = useState<string | null>(null);
@@ -176,29 +179,29 @@ function WishCard({ item, api, fallbackCurrency, onGot, onDelete }: {
       <View style={{ flex: 1, minWidth: 0 }}>
         {titleDraft === null ? (
           <Pressable onPress={() => setTitleDraft(item.title)}>
-            <Text style={[s.title, item.done && s.struck]} numberOfLines={3}>{item.title}</Text>
+            <Text style={[s.title, start, item.done && s.struck]} numberOfLines={3}>{item.title}</Text>
           </Pressable>
         ) : (
-          <TextInput style={[s.title, s.titleEdit]} value={titleDraft} onChangeText={setTitleDraft}
+          <TextInput style={[s.title, s.titleEdit, start]} value={titleDraft} onChangeText={setTitleDraft}
             autoFocus multiline submitBehavior="blurAndSubmit" onBlur={saveTitle} />
         )}
         <View style={s.priceRow}>
           {price ? <Text style={s.price}>{currencySymbol(currency)}</Text> : null}
-          <TextInput style={[s.price, s.priceInput]} value={price} placeholder="+ add price" placeholderTextColor={C.faint}
+          <TextInput style={[s.price, s.priceInput, start]} value={price} placeholder={t('+ add price')} placeholderTextColor={C.faint}
             keyboardType="decimal-pad" onChangeText={setPriceDraft} onBlur={savePrice} />
         </View>
         <View style={s.actions}>
           <Pressable style={[s.pill, item.done ? s.pillGhost : s.pillGreen]} onPress={onGot}>
-            <Text style={[s.pillText, { color: item.done ? C.muted : C.green }]}>{item.done ? 'Undo' : '✓ Got it'}</Text>
+            <Text style={[s.pillText, { color: item.done ? C.muted : C.green }]}>{item.done ? t('Undo') : t('✓ Got it')}</Text>
           </Pressable>
           {item.url ? (
             <Pressable style={[s.pill, s.pillGhost]} onPress={openLink}>
-              <Text style={[s.pillText, { color: C.pinkDark }]}>Open ↗</Text>
+              <Text style={[s.pillText, { color: C.pinkDark }]}>{t('Open ↗')}</Text>
             </Pressable>
           ) : null}
           <View style={{ flex: 1 }} />
-          <Pressable hitSlop={10} onPress={onDelete} accessibilityLabel="Delete">
-            <Text style={s.delete}>Delete</Text>
+          <Pressable hitSlop={10} onPress={onDelete} accessibilityLabel={t('Delete')}>
+            <Text style={s.delete}>{t('Delete')}</Text>
           </Pressable>
         </View>
       </View>

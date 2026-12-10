@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Api } from '../sync';
+import { t } from '../i18n';
 import { C, R, shadow } from '../theme';
 
 // iPhone Safari (not yet opened from the home-screen icon).
@@ -14,8 +15,7 @@ function HomeScreenTip() {
   if (!inIosBrowser) return null;
   return (
     <Text style={ui.banner}>
-      First tap the Share button ⬆️ below, then “Add to Home Screen”. Open Our Lists from
-      the new icon and continue there.
+      {t('First tap the Share button ⬆️ below, then “Add to Home Screen”. Open Our Lists from the new icon and continue there.')}
     </Text>
   );
 }
@@ -31,13 +31,13 @@ export function Setup({ api, onCreated }: { api: Api; onCreated: () => void }) {
         <HomeScreenTip />
         <Text style={ui.big}>💕</Text>
         <Text style={ui.title}>Our Lists</Text>
-        <Text style={ui.sub}>Who’s using this phone?</Text>
+        <Text style={ui.sub}>{t('Who’s using this phone?')}</Text>
         <View style={{ flexDirection: 'row', gap: 14 }}>
           <Pressable style={ui.whoBtn} onPress={() => api.setWho('him')}>
-            <Text style={ui.big}>🧑</Text><Text style={ui.whoText}>Him</Text>
+            <Text style={ui.big}>🧑</Text><Text style={ui.whoText}>{t('Him')}</Text>
           </Pressable>
           <Pressable style={ui.whoBtn} onPress={() => api.setWho('her')}>
-            <Text style={ui.big}>👩</Text><Text style={ui.whoText}>Her</Text>
+            <Text style={ui.big}>👩</Text><Text style={ui.whoText}>{t('Her')}</Text>
           </Pressable>
         </View>
       </View>
@@ -56,18 +56,18 @@ export function Setup({ api, onCreated }: { api: Api; onCreated: () => void }) {
     <View style={ui.center}>
       <HomeScreenTip />
       <Text style={ui.big}>💕</Text>
-      <Text style={ui.title}>Connect your phones</Text>
-      <Text style={ui.sub}>One of you starts the lists, the other joins with the code.</Text>
+      <Text style={ui.title}>{t('Connect your phones')}</Text>
+      <Text style={ui.sub}>{t('One of you starts the lists, the other joins with the code.')}</Text>
       <Pressable style={ui.btn} disabled={busy} onPress={() => go()}>
-        <Text style={ui.btnText}>Start our lists</Text>
+        <Text style={ui.btnText}>{t('Start our lists')}</Text>
       </Pressable>
-      <Text style={[ui.sub, { marginTop: 30 }]}>Got a code?</Text>
+      <Text style={[ui.sub, { marginTop: 30 }]}>{t('Got a code?')}</Text>
       <View style={{ flexDirection: 'row', gap: 8, width: '100%', maxWidth: 360 }}>
         <TextInput style={[ui.input, { flex: 1, letterSpacing: 2 }]} value={code} onChangeText={setCode}
           placeholder="ABCD-1234" placeholderTextColor={C.faint} autoCapitalize="characters" autoCorrect={false}
           onSubmitEditing={(e) => e.nativeEvent.text.trim() && go(e.nativeEvent.text)} />
         <Pressable style={[ui.btn, { paddingHorizontal: 20 }]} disabled={busy || !code.trim()} onPress={() => go(code)}>
-          <Text style={ui.btnText}>Join</Text>
+          <Text style={ui.btnText}>{t('Join')}</Text>
         </Pressable>
       </View>
       {busy && <ActivityIndicator color={C.pink} style={{ marginTop: 14 }} />}

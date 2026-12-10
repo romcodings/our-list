@@ -16,7 +16,10 @@ import { Wishlist } from './src/screens/Wishlist';
 import { Settings } from './src/screens/Settings';
 import { Setup, inIosBrowser, ui } from './src/screens/Setup';
 import { tap } from './src/haptics';
+import { dirStyle, loadLang, t, useLang } from './src/i18n';
 import { C, R } from './src/theme';
+
+loadLang(); // the language picked under ⚙️, if any
 
 export default function App() {
   return (
@@ -31,6 +34,7 @@ const TAB_BAR = 62;
 const TIP_KEY = 'ourlists-homescreen-tip';
 
 function Main() {
+  const { rtl } = useLang();
   const api = useOurLists();
   const insets = useSafeAreaInsets();
   const updateUrl = useAppUpdate();
@@ -48,7 +52,7 @@ function Main() {
   useEffect(() => onOpenedFromNotification(() => { setTab('groceries'); setSettings(false); }), []);
 
   const frame = (child: ReactNode) => (
-    <View style={[s.root, { paddingTop: insets.top }]}>
+    <View style={[s.root, dirStyle(rtl), { paddingTop: insets.top }]}>
       <View style={s.frame}>{child}</View>
     </View>
   );
@@ -69,9 +73,9 @@ function Main() {
     return frame(
       <View style={ui.center}>
         <Text style={ui.big}>📡</Text>
-        <Text style={ui.title}>Can’t connect</Text>
+        <Text style={ui.title}>{t('Can’t connect')}</Text>
         <Text style={ui.sub}>{api.error}</Text>
-        <Pressable style={ui.btn} onPress={api.retry}><Text style={ui.btnText}>Try again</Text></Pressable>
+        <Pressable style={ui.btn} onPress={api.retry}><Text style={ui.btnText}>{t('Try again')}</Text></Pressable>
       </View>,
     );
   }
@@ -81,9 +85,9 @@ function Main() {
 
   const mine = (w: Who) => api.who === w;
   const tabs: { key: ListKey; who?: Who; label: string; title: string }[] = [
-    { key: 'groceries', label: 'Groceries', title: 'We ran out of' },
-    { key: 'her', who: 'her', label: mine('her') ? 'Mine' : 'Hers', title: mine('her') ? 'My wishlist' : 'Her wishlist' },
-    { key: 'his', who: 'him', label: mine('him') ? 'Mine' : 'His', title: mine('him') ? 'My wishlist' : 'His wishlist' },
+    { key: 'groceries', label: t('Groceries'), title: t('We ran out of') },
+    { key: 'her', who: 'her', label: mine('her') ? t('Mine') : t('Hers'), title: mine('her') ? t('My wishlist') : t('Her wishlist') },
+    { key: 'his', who: 'him', label: mine('him') ? t('Mine') : t('His'), title: mine('him') ? t('My wishlist') : t('His wishlist') },
   ];
   const current = tabs.find((t) => t.key === tab)!;
   const openSettings = () => setSettings(true);
@@ -91,23 +95,23 @@ function Main() {
 
   return (
     <ToastProvider bottom={TAB_BAR + bottom + 10}>
-      <View style={[s.root, { paddingTop: insets.top }]}>
+      <View style={[s.root, dirStyle(rtl), { paddingTop: insets.top }]}>
         {updateUrl && (
           <Pressable style={s.update} onPress={() => Linking.openURL(updateUrl)}>
-            <Text style={s.updateText}>✨ A new version is ready · Tap to install</Text>
+            <Text style={s.updateText}>{t('✨ A new version is ready · Tap to install')}</Text>
           </Pressable>
         )}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={s.frame}>
             {!tipHidden && (
-              <Pressable style={s.tip} onPress={hideTip} accessibilityLabel="Hide tip">
+              <Pressable style={s.tip} onPress={hideTip} accessibilityLabel={t('Hide tip')}>
                 <Text style={s.tipText}>
-                  📲 Get the app: tap Share ⬆️ below, then “Add to Home Screen”, and open Our Lists from the icon.
+                  {t('📲 Get the app: tap Share ⬆️ below, then “Add to Home Screen”, and open Our Lists from the icon.')}
                 </Text>
                 <Text style={s.tipX}>✕</Text>
               </Pressable>
             )}
-            {api.offline && <Text style={s.banner}>Offline · showing your saved lists</Text>}
+            {api.offline && <Text style={s.banner}>{t('Offline · showing your saved lists')}</Text>}
             {api.error && <Text style={[s.banner, s.bannerErr]}>{api.error}</Text>}
             {tab === 'groceries'
               ? <Groceries api={api} push={push} onSettings={openSettings} />

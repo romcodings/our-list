@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
+import { t } from './i18n';
 
 export type ListKey = 'groceries' | 'her' | 'his';
 export type Item = {
@@ -14,6 +15,8 @@ export type Item = {
   price?: string | null;
   currency?: string | null;
   image?: string | null;
+  note?: string | null; // "×2", "the 3% one" (needs 5-notes-and-hebrew.sql)
+  added_by?: Who | null;
   created_at: string;
 };
 export type Household = { id: string; code: string };
@@ -63,6 +66,8 @@ export function useOurLists() {
   // True only if the database doesn't have join_our_list yet (supabase/4-no-code.sql):
   // then phones still connect with the code, as before.
   const [needsCode, setNeedsCode] = useState(false);
+  // Whether the database has the note / added_by columns yet (5-notes-and-hebrew.sql).
+  const [extras, setExtras] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Groceries just added here, waiting to be announced to the other phone.
   const toAnnounce = useRef<{ household: string; who: Who | null; ids: string[] } | null>(null);
@@ -152,13 +157,18 @@ export function useOurLists() {
   const hid = household?.id;
   const refresh = useCallback(async () => {
     if (!hid) return;
-    const [res, pics] = await Promise.all([
+    const [res, pics, probe] = await Promise.all([
       supabase.from('items').select('*')
         .eq('household_id', hid)
         .order('created_at', { ascending: false }),
       supabase.from('avatars').select('who, image').eq('household_id', hid),
+      supabase.from('items').select('note, added_by').eq('household_id', hid).limit(1),
     ]);
     if (res.error) { setOffline(true); return; }
+    // 42703 = no such column: the database update hasn't been run yet.
+    // (Any other error, e.g. no connection: keep what we knew.)
+    if (!probe.error) setExtras(true);
+    else if (probe.error.code === '42703') setExtras(false);
     setOffline(false);
     setItems(res.data as Item[]);
     if (!pics.error) {
@@ -205,10 +215,19 @@ export function useOurLists() {
     }
   }, [phase, household, items, avatars]);
 
+  // Leave out the newer fields while the database doesn't have them.
+  const fit = <T extends Partial<Item>>(fields: T): T => {
+    if (extras) return fields;
+    const rest = { ...fields };
+    delete rest.note;
+    delete rest.added_by;
+    return rest;
+  };
+
   const run = async (op: PromiseLike<{ error: unknown }>) => {
     const { error } = await op;
     if (error) {
-      flash("Couldn't save. Check your connection.");
+      flash(t("Couldn't save. Check your connection."));
       refresh();
     }
     return !error;
@@ -225,17 +244,18 @@ export function useOurLists() {
 
   const add = (list: ListKey, fields: Partial<Item> & { title: string }) => {
     if (!household) return;
-    const item: Item = {
+    const item: Item = fit({
       id: uuid(), household_id: household.id, list, done: false,
-      created_at: new Date().toISOString(), ...fields,
-    };
+      created_at: new Date().toISOString(), added_by: who, ...fields,
+    });
     setItems((prev) => [item, ...prev]);
     run(supabase.from('items').insert(item)).then((ok) => {
       if (ok && list === 'groceries') announce(item.id);
     });
   };
 
-  const update = (id: string, patch: Partial<Item>) => {
+  const update = (id: string, change: Partial<Item>) => {
+    const patch = fit(change);
     const before = items.find((i) => i.id === id);
     setItems((prev) => prev.map((i) => (i.id === id ? { ...i, ...patch } : i)));
     const grocery = before?.list === 'groceries';
@@ -288,14 +308,23 @@ export function useOurLists() {
     }
   };
 
+  // "I'm at the store": tells the other person, with what's on the list.
+  const atStore = async (): Promise<{ sent: number } | null> => {
+    if (!household) return null;
+    const { data, error } = await supabase.functions.invoke('notify', {
+      body: { action: 'shopping', household: household.id, who },
+    });
+    return error || typeof data?.sent !== 'number' ? null : { sent: data.sent };
+  };
+
   const setWho = (w: Who) => {
     setWhoState(w);
     AsyncStorage.setItem(WHO_KEY, w);
   };
 
   return {
-    phase, household, items, avatars, who, error, offline, needsCode,
-    add, update, remove, restore, setAvatar, start, setWho, refresh, retry: boot,
+    phase, household, items, avatars, who, error, offline, needsCode, extras,
+    add, update, remove, restore, setAvatar, start, setWho, refresh, atStore, retry: boot,
     fetchPage: async (url: string) => {
       const { data, error } = await supabase.rpc('fetch_page', { p_url: url });
       return error ? null : (data as string);

@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
 import type { Api } from './sync';
 import * as Push from './push';
+import { getLang, t, useLang } from './i18n';
 
 export type { PushStatus } from './push';
 
@@ -25,6 +26,9 @@ async function register(household: string, who: string | null, r: Push.Registrat
     p_household: household, p_who: who ?? '', p_kind: r.kind, p_token: r.token,
     p_p256dh: r.p256dh ?? null, p_auth: r.auth ?? null,
   });
+  // Which language this phone's notifications are written in. (Before the database has
+  // 5-notes-and-hebrew.sql this call fails, and notifications stay in English.)
+  if (!error) await supabase.rpc('set_push_lang', { p_token: r.token, p_lang: getLang() });
   return error;
 }
 
@@ -35,6 +39,7 @@ export function usePush(api: Api) {
   const [note, setNote] = useState<string | null>(null);
   const hid = api.household?.id;
   const who = api.who;
+  const { lang } = useLang(); // re-register when the language changes
 
   // Where do we stand? If it's on, make sure the server has this phone's current address.
   useEffect(() => {
@@ -57,7 +62,7 @@ export function usePush(api: Api) {
       if ((await AsyncStorage.getItem(ON_KEY)) === '1') await register(hid, who, r);
     });
     return () => { gone = true; stop(); };
-  }, [hid, who]);
+  }, [hid, who, lang]);
 
   // Must run straight from a tap (the iPhone asks for permission only then).
   const enable = useCallback(async () => {
@@ -68,12 +73,12 @@ export function usePush(api: Api) {
       const r = await Push.turnOn(serverKey);
       if ('error' in r) { setStatus(r.error); return; }
       const error = await register(hid, who, r);
-      if (error) { setNote(`Couldn't turn them on: ${error.message}`); return; }
+      if (error) { setNote(t("Couldn't turn them on: {msg}", { msg: error.message })); return; }
       await Promise.all([AsyncStorage.setItem(ON_KEY, '1'), AsyncStorage.setItem(ASKED_KEY, '1')]);
       setAsked(true);
       setStatus('on');
     } catch {
-      setNote("Couldn't turn them on. Check your connection and try again.");
+      setNote(t("Couldn't turn them on. Check your connection and try again."));
     } finally {
       setBusy(false);
     }
@@ -98,9 +103,9 @@ export function usePush(api: Api) {
     setNote(null);
     try {
       const { data, error } = await supabase.functions.invoke('notify', { body: { action: 'test', household: hid } });
-      if (error) setNote("Couldn't reach the notification service.");
-      else if (data?.sent > 0) setNote('Sent ✓ Check your notifications.');
-      else setNote(data?.failed?.[0]?.reason ?? data?.reason ?? 'Nothing was sent.');
+      if (error) setNote(t("Couldn't reach the notification service."));
+      else if (data?.sent > 0) setNote(t('Sent ✓ Check your notifications.'));
+      else setNote(data?.failed?.[0]?.reason ?? data?.reason ?? t('Nothing was sent.'));
     } finally {
       setBusy(false);
     }

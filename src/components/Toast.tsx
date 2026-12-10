@@ -1,5 +1,6 @@
 import { createContext, ReactNode, useCallback, useContext, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { t } from '../i18n';
 import { C, R } from '../theme';
 
 type Toast = { id: number; text: string; undo?: () => void };
@@ -30,7 +31,7 @@ export function ToastProvider({ children, bottom }: { children: ReactNode; botto
             <Text style={s.text} numberOfLines={2}>{toast.text}</Text>
             {toast.undo && (
               <Pressable hitSlop={10} onPress={() => { toast.undo?.(); setToast(null); }}>
-                <Text style={s.undo}>Undo</Text>
+                <Text style={s.undo}>{t('Undo')}</Text>
               </Pressable>
             )}
           </View>

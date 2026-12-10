@@ -3,10 +3,16 @@
 A shared app for two:
 
 - **🛒 We ran out of**: type what's finished at home. Several at once works too
-  ("milk, eggs, bread"), and each item gets a matching emoji. Tap an item when you buy it; it
+  ("milk, eggs, bread"), and each item gets a matching emoji. Tap the ○ when you buy it; it
   moves to "Bought", and tapping it there adds it back the next time you run out. Typing
   something you've had before suggests it. Paste a product link (or press **Paste**) to add
   that exact product with its picture: tap the picture to see it big or open the shop page.
+  - **Amounts and notes:** type "milk x2" (or "2x milk"), or tap an item's name to rename it,
+    pick ×2 / ×3 / ×4 / ×6 and add a note like "the 3% one, not 1%".
+  - **Who added it:** each item shows the small picture of whoever added it.
+  - **🛒 I'm at the store:** one tap tells the other phone "He's at the supermarket. Need
+    anything?" with what's on the list. There are a few seconds to undo it, and the button
+    stays quiet for 20 minutes after sending.
 - **👩 Her wishlist** and **🧑 His wishlist**: paste a link from any store (or press
   **Paste**) and the name, price and picture fill in by themselves. Prices can be typed or
   corrected by hand, and the list shows the total. **✓ Got it** moves a wish to the
@@ -22,6 +28,8 @@ A shared app for two:
   (Needs the one-time setup below.)
 - **Update notice**: when a newer Android build is published, the app shows
   "A new version is ready" with a button to install it.
+- **Hebrew**: the app follows the phone's language, English or Hebrew (right to left); change it
+  under ⚙️ › **Language**. Notifications arrive in each phone's own language.
 
 Both phones see the same lists, live. Android gets an installable app (APK); iPhone uses the
 web version added to the home screen, so it opens from its own icon like an app.
@@ -35,8 +43,10 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
 
 1. Sign up at [supabase.com](https://supabase.com) and create a new project (free plan).
 2. Open **SQL Editor**, paste the whole of [`supabase/1-schema.sql`](supabase/1-schema.sql),
-   press **Run**. Do the same with [`supabase/2-link-reader.sql`](supabase/2-link-reader.sql)
-   and [`supabase/4-no-code.sql`](supabase/4-no-code.sql).
+   press **Run**. Do the same with [`supabase/2-link-reader.sql`](supabase/2-link-reader.sql),
+   [`supabase/4-no-code.sql`](supabase/4-no-code.sql) and
+   [`supabase/5-notes-and-hebrew.sql`](supabase/5-notes-and-hebrew.sql) (amounts, notes and
+   who added each item; run it again after `3-notifications.sql` if you set that up later).
 3. Go to **Authentication → Sign In / Providers** and turn on both **Allow new users to sign
    up** and **Allow anonymous sign-ins**.
    (Nobody needs an email or password; every phone that opens the app joins your lists.)
@@ -125,7 +135,10 @@ npx expo start         # scan the QR code with the Expo Go app
 - `src/components/`: shared pieces (header, round picture, the Undo message).
 - `src/theme.ts`: colours and corner sizes in one place.
 - `src/sync.ts`: sign-in, the shared space, live sync and the offline copy.
-- `src/groceryEmoji.ts`: picks an emoji for a grocery name.
+- `src/groceryEmoji.ts`: picks an emoji for a grocery name (English or Hebrew).
+- `src/i18n.ts`: the Hebrew translations, right-to-left layout and the language setting.
+  Text is written in English in the code (`t('Add')`) and looked up in the Hebrew list.
+- `src/components/EditItem.tsx`: the box for renaming a grocery and setting its amount or note.
 - `src/updates.ts`: checks GitHub for a newer Android build.
 - `public/sw.js`: lets the iPhone home-screen app open without internet, and shows its
   notifications.
