@@ -5,7 +5,8 @@ A shared app for two:
 - **🛒 We ran out of**: type what's finished at home. Several at once works too
   ("milk, eggs, bread"), and each item gets a matching emoji. Tap an item when you buy it; it
   moves to "Bought", and tapping it there adds it back the next time you run out. Typing
-  something you've had before suggests it.
+  something you've had before suggests it. Paste a product link (or press **Paste**) to add
+  that exact product with its picture: tap the picture to see it big or open the shop page.
 - **👩 Her wishlist** and **🧑 His wishlist**: paste a link from any store (or press
   **Paste**) and the name, price and picture fill in by themselves. Prices can be typed or
   corrected by hand, and the list shows the total. **✓ Got it** moves a wish to the
@@ -34,10 +35,11 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
 
 1. Sign up at [supabase.com](https://supabase.com) and create a new project (free plan).
 2. Open **SQL Editor**, paste the whole of [`supabase/1-schema.sql`](supabase/1-schema.sql),
-   press **Run**. Do the same with [`supabase/2-link-reader.sql`](supabase/2-link-reader.sql).
+   press **Run**. Do the same with [`supabase/2-link-reader.sql`](supabase/2-link-reader.sql)
+   and [`supabase/4-no-code.sql`](supabase/4-no-code.sql).
 3. Go to **Authentication → Sign In / Providers** and turn on both **Allow new users to sign
    up** and **Allow anonymous sign-ins**.
-   (Nobody needs an email or password; the join code is what links the two phones.)
+   (Nobody needs an email or password; every phone that opens the app joins your lists.)
 4. Go to **Project Settings → API Keys** and copy:
    - the **Project URL** (`https://xxxx.supabase.co`)
    - the **publishable** key (or the legacy **anon** key).
@@ -61,15 +63,19 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
   `https://github.com/<you>/<repo>/releases/latest/download/our-lists.apk`
   and install it (allow your browser to install apps when asked).
 - **iPhone:** in **Safari**, open `https://<you>.github.io/<repo>/`, tap **Share**, then
-  **Add to Home Screen**. Open Our Lists from the new icon *before* joining (home-screen apps
-  keep their own storage, separate from Safari).
+  **Add to Home Screen**, and open Our Lists from the new icon from then on (home-screen apps
+  keep their own storage, separate from Safari, and only they can get notifications).
 
 ### 4. Connect the phones
 
-1. On one phone, choose who you are and tap **Start our lists**. A code appears; tap **Share**.
-2. On the other phone, choose who you are and enter the code.
+Nothing to do: with `4-no-code.sql` run, each phone joins your lists the first time it opens.
+The iPhone is set to "her" and the Android app to "him"; change it under ⚙️ › **This phone
+belongs to** if that's wrong.
 
-The code is always available under ⚙️.
+**Privacy:** this means anyone who opens your web address also gets in. The page tells search
+engines not to list it, but don't post the link publicly. To go back to join codes, run
+`drop function if exists public.join_our_list(); notify pgrst, 'reload schema';` in the SQL Editor: the app then asks for
+the code again, and shows it under ⚙️.
 
 ### 5. Notifications (optional, one time)
 
@@ -130,8 +136,8 @@ npx expo start         # scan the QR code with the Expo Go app
 - `src/linkInfo.ts`: reads product name, price, currency and picture from a store page.
   The Android app reads the page directly; the web version asks the database to download it
   (`fetch_page` in `2-link-reader.sql`), because browsers block reading other websites.
-- `supabase/`: database tables and rules. Only phones that joined with your code can read or
-  change your lists.
+- `supabase/`: database tables and rules. Only phones that joined can read or change your
+  lists (`join_our_list` in `4-no-code.sql` joins every phone that opens the app).
 
 Some big stores (Amazon especially) block automatic reading. Then the item is still saved,
 named from the link, and you can type the price yourself. Tap a title to rename it.

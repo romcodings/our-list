@@ -28,6 +28,12 @@ export type Avatars = Partial<Record<Who, string>>; // data: URLs
 const CACHE_KEY = 'ourlists-cache-v1';
 const WHO_KEY = 'ourlists-who';
 
+// She has the iPhone (web app), he has the Android app. Anything else asks once.
+// (Can be changed in ⚙️ › This phone belongs to.)
+const iPhone = Platform.OS === 'web' && typeof navigator !== 'undefined'
+  && /iPhone|iPad|iPod/.test(navigator.userAgent);
+const defaultWho: Who | null = Platform.OS === 'android' ? 'him' : iPhone ? 'her' : null;
+
 const uuid = () =>
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -54,6 +60,9 @@ export function useOurLists() {
   const [who, setWhoState] = useState<Who | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  // True only if the database doesn't have join_our_list yet (supabase/4-no-code.sql):
+  // then phones still connect with the code, as before.
+  const [needsCode, setNeedsCode] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Groceries just added here, waiting to be announced to the other phone.
   const toAnnounce = useRef<{ household: string; who: Who | null; ids: string[] } | null>(null);
@@ -84,6 +93,10 @@ export function useOurLists() {
       AsyncStorage.getItem(WHO_KEY),
     ]);
     if (whoRaw === 'him' || whoRaw === 'her') setWhoState(whoRaw);
+    else if (defaultWho) {
+      setWhoState(defaultWho);
+      AsyncStorage.setItem(WHO_KEY, defaultWho);
+    }
     const cached: { household: Household; items: Item[]; avatars?: Avatars } | null = cachedRaw
       ? JSON.parse(cachedRaw)
       : null;
@@ -96,13 +109,23 @@ export function useOurLists() {
     if (webOffline()) setOffline(true);
     try {
       await ensureSession();
-      let { data, error } = await supabase
-        .from('households').select('id, code').limit(1).maybeSingle();
-      if (error) throw error;
-      // Signed out on this device (e.g. browser data cleared): rejoin with the saved code.
-      if (!data && cached?.household) {
-        const res = await supabase.rpc('join_household', { p_code: cached.household.code });
-        if (!res.error) data = res.data as Household;
+      // Every phone joins the same lists by itself: no code to type.
+      const auto = await supabase.rpc('join_our_list');
+      let data = auto.data as Household | null;
+      if (auto.error) {
+        if (auto.error.code !== 'PGRST202' && auto.error.code !== '42883') throw auto.error;
+        // The database isn't updated yet (function not found): use codes, as before.
+        setNeedsCode(true);
+        const res = await supabase.from('households').select('id, code').limit(1).maybeSingle();
+        if (res.error) throw res.error;
+        data = res.data;
+        // Signed out on this device (e.g. browser data cleared): rejoin with the saved code.
+        if (!data && cached?.household) {
+          const again = await supabase.rpc('join_household', { p_code: cached.household.code });
+          if (!again.error) data = again.data as Household;
+        }
+      } else {
+        setNeedsCode(false);
       }
       setOffline(false);
       if (data) {
@@ -271,7 +294,7 @@ export function useOurLists() {
   };
 
   return {
-    phase, household, items, avatars, who, error, offline,
+    phase, household, items, avatars, who, error, offline, needsCode,
     add, update, remove, restore, setAvatar, start, setWho, refresh, retry: boot,
     fetchPage: async (url: string) => {
       const { data, error } = await supabase.rpc('fetch_page', { p_url: url });

@@ -69,8 +69,8 @@ export function Settings({ api, push, visible, onClose }: {
             </View>
             {picError && <Text style={s.err}>{picError}</Text>}
 
-            <Text style={s.label}>Connect a phone</Text>
-            <View style={s.box}>
+            {api.needsCode && <Text style={s.label}>Connect a phone</Text>}
+            {api.needsCode && <View style={s.box}>
               <Text style={s.code} selectable>{code}</Text>
               <Text style={s.small}>On the other phone, open the app and enter this code.</Text>
               <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
@@ -80,7 +80,7 @@ export function Settings({ api, push, visible, onClose }: {
                   <Text style={[s.btnText, { color: C.pinkDark }]}>{copied ? 'Copied ✓' : 'Copy'}</Text>
                 </Pressable>
               </View>
-            </View>
+            </View>}
 
             <Text style={s.label}>Notifications</Text>
             <View style={s.box}>

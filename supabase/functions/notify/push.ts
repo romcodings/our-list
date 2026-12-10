@@ -158,9 +158,17 @@ export async function fcmAccessToken(sa: ServiceAccount, now = Date.now()): Prom
   return googleToken.value;
 }
 
-export type Message = { title: string; body: string; data?: Record<string, string> };
+/** image: a product picture (https), shown in the notification on Android. */
+export type Message = { title: string; body: string; image?: string; data?: Record<string, string> };
 
 export async function sendFcm(sa: ServiceAccount, token: string, msg: Message): Promise<SendResult> {
+  const result = await fcmOnce(sa, token, msg);
+  // A picture Google won't accept shouldn't stop the notification: send it without one.
+  if (result.status === 400 && msg.image) return fcmOnce(sa, token, { ...msg, image: undefined });
+  return result;
+}
+
+async function fcmOnce(sa: ServiceAccount, token: string, msg: Message): Promise<SendResult> {
   const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
     method: 'POST',
     headers: {
@@ -170,7 +178,7 @@ export async function sendFcm(sa: ServiceAccount, token: string, msg: Message): 
     body: JSON.stringify({
       message: {
         token,
-        notification: { title: msg.title, body: msg.body },
+        notification: { title: msg.title, body: msg.body, ...(msg.image ? { image: msg.image } : {}) },
         data: msg.data ?? {},
         android: {
           priority: 'HIGH',

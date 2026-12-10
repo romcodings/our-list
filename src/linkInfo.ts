@@ -152,3 +152,20 @@ export function formatAmount(n: number, currency?: string | null) {
   const v = Number.isInteger(n) ? String(n) : n.toFixed(2);
   return currencySymbol(currency) + v;
 }
+
+// "shop.example.co.il" from a link, for showing where something comes from.
+export function hostOf(url?: string | null): string {
+  if (!url) return '';
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+// "Oat Milk 1L | Big Shop Online" -> "Oat Milk 1L" (shops often add their name after a "|").
+export function productName(title?: string): string {
+  const t = (title ?? '').trim();
+  const cut = t.split(/\s+\|\s+/)[0].trim();
+  return cut.length >= 3 ? cut : t;
+}

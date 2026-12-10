@@ -69,6 +69,16 @@ type Device = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PERSON = { her: 'She', him: 'He' } as const;
 
+/** A product picture from a pasted link, if it is a normal web address. */
+export function pictureUrl(image?: string | null): string | undefined {
+  if (!image || image.length > 1000 || !/^https:\/\/[^\s]+$/.test(image)) return undefined;
+  try {
+    return new URL(image).href;
+  } catch {
+    return undefined;
+  }
+}
+
 /** "milk", "milk and eggs", "milk, eggs and bread", "milk, eggs, bread and 2 more" */
 export function listText(titles: string[]): string {
   const t = titles.map((x) => x.trim().replace(/\s+/g, ' ').slice(0, 60)).filter(Boolean);
@@ -147,10 +157,11 @@ export async function handle(req: Request): Promise<Response> {
       const ids = (Array.isArray(body.items) ? body.items : [])
         .filter((x: unknown) => typeof x === 'string' && UUID.test(x)).slice(0, 30);
       if (!ids.length) return reply({ sent: 0, failed: [] });
-      const { data: items } = await admin.from('items').select('title, created_at')
+      const { data: items } = await admin.from('items').select('title, image, created_at')
         .eq('household_id', household).eq('list', 'groceries').eq('done', false).in('id', ids)
         .order('created_at', { ascending: true });
-      const titles = (items ?? []).map((i: { title: string }) => i.title);
+      const added = (items ?? []) as { title: string; image: string | null }[];
+      const titles = added.map((i) => i.title);
       if (!titles.length) return reply({ sent: 0, failed: [] });
 
       const who: 'her' | 'him' | null = body.who === 'her' || body.who === 'him' ? body.who : null;
@@ -163,6 +174,7 @@ export async function handle(req: Request): Promise<Response> {
       return reply(await send(devices, {
         title: `🛒 ${who ? PERSON[who] : 'Someone'} added to groceries`,
         body: text.charAt(0).toUpperCase() + text.slice(1),
+        image: added.length === 1 ? pictureUrl(added[0].image) : undefined,
         data: { list: 'groceries' },
       }));
     }

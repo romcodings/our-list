@@ -4,6 +4,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configured } from './src/supabase';
 import { ListKey, Who, useOurLists } from './src/sync';
 import { useAppUpdate } from './src/updates';
@@ -13,7 +14,7 @@ import { ToastProvider } from './src/components/Toast';
 import { Groceries } from './src/screens/Groceries';
 import { Wishlist } from './src/screens/Wishlist';
 import { Settings } from './src/screens/Settings';
-import { Setup, ui } from './src/screens/Setup';
+import { Setup, inIosBrowser, ui } from './src/screens/Setup';
 import { tap } from './src/haptics';
 import { C, R } from './src/theme';
 
@@ -27,6 +28,7 @@ export default function App() {
 }
 
 const TAB_BAR = 62;
+const TIP_KEY = 'ourlists-homescreen-tip';
 
 function Main() {
   const api = useOurLists();
@@ -35,6 +37,12 @@ function Main() {
   const [tab, setTab] = useState<ListKey>('groceries');
   const [settings, setSettings] = useState(false);
   const push = usePush(api);
+  // Opened in a Safari tab instead of from the icon: point to the Home Screen app once.
+  const [tipHidden, setTipHidden] = useState(true);
+  useEffect(() => {
+    if (inIosBrowser) AsyncStorage.getItem(TIP_KEY).then((v) => setTipHidden(v === 'hidden'));
+  }, []);
+  const hideTip = () => { setTipHidden(true); AsyncStorage.setItem(TIP_KEY, 'hidden'); };
 
   // Tapping a notification opens the grocery list.
   useEffect(() => onOpenedFromNotification(() => { setTab('groceries'); setSettings(false); }), []);
@@ -91,6 +99,14 @@ function Main() {
         )}
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={s.frame}>
+            {!tipHidden && (
+              <Pressable style={s.tip} onPress={hideTip} accessibilityLabel="Hide tip">
+                <Text style={s.tipText}>
+                  📲 Get the app: tap Share ⬆️ below, then “Add to Home Screen”, and open Our Lists from the icon.
+                </Text>
+                <Text style={s.tipX}>✕</Text>
+              </Pressable>
+            )}
             {api.offline && <Text style={s.banner}>Offline · showing your saved lists</Text>}
             {api.error && <Text style={[s.banner, s.bannerErr]}>{api.error}</Text>}
             {tab === 'groceries'
@@ -133,6 +149,12 @@ const s = StyleSheet.create({
     textAlign: 'center', overflow: 'hidden',
   },
   bannerErr: { backgroundColor: '#FDE2E2', color: '#A11' },
+  tip: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF4D6', borderRadius: R.sm,
+    paddingVertical: 8, paddingHorizontal: 12, marginTop: 10,
+  },
+  tipText: { flex: 1, color: '#7A5B00', fontSize: 14, lineHeight: 19 },
+  tipX: { color: '#7A5B00', fontSize: 15 },
   tabBar: {
     flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line,
     paddingTop: 6, paddingHorizontal: 8,
