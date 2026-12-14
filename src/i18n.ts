@@ -329,7 +329,7 @@ const HE: Record<string, string> = {
   'His wishes': 'המשאלות שלו',
   'Add something': 'להוסיף משהו',
   'Your week': 'השבוע שלך',
-  'All reminders ›': 'כל התזכורות ‹',
+  'All reminders ›': 'כל התזכורות ›', // shows as ‹ in Hebrew text
   '{day} · {n} reminders': '{day} · {n} תזכורות',
   'Nothing planned.': 'אין שום דבר מתוכנן.',
   'Nothing on this day.': 'אין כלום ביום הזה.',
@@ -340,7 +340,7 @@ const HE: Record<string, string> = {
   'Tap something once it’s in the basket': 'הקישו על מה שכבר בעגלה',
   'Gift ideas for her': 'רעיונות למתנה בשבילה',
   'Gift ideas for him': 'רעיונות למתנה בשבילו',
-  'See all ›': 'הכול ‹',
+  'See all ›': 'הכול ›',
   'Her wishlist is empty for now.': 'רשימת המשאלות שלה עוד ריקה.',
   'His wishlist is empty for now.': 'רשימת המשאלות שלו עוד ריקה.',
   'Lately': 'לאחרונה',
