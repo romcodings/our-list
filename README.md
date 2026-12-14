@@ -56,8 +56,9 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
    [`supabase/5-notes-and-hebrew.sql`](supabase/5-notes-and-hebrew.sql) (amounts, notes and
    who added each item; run it again after `3-notifications.sql` if you set that up later).
    Reminders need [`supabase/6-reminders.sql`](supabase/6-reminders.sql), run after
-   `3-notifications.sql`. Once GitHub has the `SUPABASE_ACCESS_TOKEN` secret (step 5), every
-   build runs files 5 and 6 by itself, so you don't need to paste those two.
+   `3-notifications.sql`. (If the `SUPABASE_ACCESS_TOKEN` from step 5 is allowed to change the
+   database, every build runs files 5 and 6 by itself; a token that may only upload functions
+   can't, and the build says so in a note.)
 3. Go to **Authentication → Sign In / Providers** and turn on both **Allow new users to sign
    up** and **Allow anonymous sign-ins**.
    (Nobody needs an email or password; every phone that opens the app joins your lists.)

@@ -159,6 +159,10 @@ jobs:
               --data-binary @"$RUNNER_TEMP/q.json")
             if [ "${code:0:1}" = "2" ]; then
               echo "::notice title=$f::Applied to the database."
+            elif [ "$code" = "403" ] && grep -q 'missing_permissions' "$RUNNER_TEMP/out.json"; then
+              # The token may only upload functions. That's fine: paste the file into the SQL Editor
+              # instead (once), or make a token that may also change the database.
+              echo "::notice title=$f::Not run: the SUPABASE_ACCESS_TOKEN may not change the database. Paste this file into Supabase > SQL Editor and press Run (once), or give the token database read and write access."
             else
               echo "::error title=$f::The database answered $code: $(head -c 500 "$RUNNER_TEMP/out.json" | tr '\n' ' ')"
               failed=1
