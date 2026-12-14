@@ -158,8 +158,13 @@ export async function fcmAccessToken(sa: ServiceAccount, now = Date.now()): Prom
   return googleToken.value;
 }
 
-/** image: a product picture (https), shown in the notification on Android. */
-export type Message = { title: string; body: string; image?: string; data?: Record<string, string> };
+/**
+ * image: a product picture (https), shown in the notification on Android.
+ * data.open: which tab tapping it opens. channel: the Android notification channel.
+ */
+export type Message = {
+  title: string; body: string; image?: string; data?: Record<string, string>; channel?: string;
+};
 
 export async function sendFcm(sa: ServiceAccount, token: string, msg: Message): Promise<SendResult> {
   const result = await fcmOnce(sa, token, msg);
@@ -182,7 +187,7 @@ async function fcmOnce(sa: ServiceAccount, token: string, msg: Message): Promise
         data: msg.data ?? {},
         android: {
           priority: 'HIGH',
-          notification: { channel_id: 'groceries', color: '#E8567A' },
+          notification: { channel_id: msg.channel ?? 'groceries', color: '#E8567A' },
         },
       },
     }),

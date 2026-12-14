@@ -14,6 +14,8 @@ import { ToastProvider } from './src/components/Toast';
 import { Groceries } from './src/screens/Groceries';
 import { Wishlist } from './src/screens/Wishlist';
 import { Settings } from './src/screens/Settings';
+import { Reminders } from './src/screens/Reminders';
+import { isDue, useNow, useReminders } from './src/reminders';
 import { Setup, inIosBrowser, ui } from './src/screens/Setup';
 import { tap } from './src/haptics';
 import { dirStyle, loadLang, t, useLang } from './src/i18n';
@@ -31,6 +33,7 @@ export default function App() {
 }
 
 const TAB_BAR = 62;
+type Tab = ListKey | 'reminders';
 const TIP_KEY = 'ourlists-homescreen-tip';
 
 function Main() {
@@ -38,9 +41,11 @@ function Main() {
   const api = useOurLists();
   const insets = useSafeAreaInsets();
   const updateUrl = useAppUpdate();
-  const [tab, setTab] = useState<ListKey>('groceries');
+  const [tab, setTab] = useState<Tab>('groceries');
   const [settings, setSettings] = useState(false);
   const push = usePush(api);
+  const rem = useReminders(api.phase === 'ready' && !!api.household);
+  const now = useNow();
   // Opened in a Safari tab instead of from the icon: point to the Home Screen app once.
   const [tipHidden, setTipHidden] = useState(true);
   useEffect(() => {
@@ -48,8 +53,11 @@ function Main() {
   }, []);
   const hideTip = () => { setTipHidden(true); AsyncStorage.setItem(TIP_KEY, 'hidden'); };
 
-  // Tapping a notification opens the grocery list.
-  useEffect(() => onOpenedFromNotification(() => { setTab('groceries'); setSettings(false); }), []);
+  // Tapping a notification opens the grocery list (or, for a reminder, the reminders).
+  useEffect(() => onOpenedFromNotification((open) => {
+    setTab(open === 'reminders' ? 'reminders' : 'groceries');
+    setSettings(false);
+  }), []);
 
   const frame = (child: ReactNode) => (
     <View style={[s.root, dirStyle(rtl), { paddingTop: insets.top }]}>
@@ -84,10 +92,11 @@ function Main() {
   }
 
   const mine = (w: Who) => api.who === w;
-  const tabs: { key: ListKey; who?: Who; label: string; title: string }[] = [
+  const tabs: { key: Tab; who?: Who; label: string; title: string }[] = [
     { key: 'groceries', label: t('Groceries'), title: t('We ran out of') },
     { key: 'her', who: 'her', label: mine('her') ? t('Mine') : t('Hers'), title: mine('her') ? t('My wishlist') : t('Her wishlist') },
     { key: 'his', who: 'him', label: mine('him') ? t('Mine') : t('His'), title: mine('him') ? t('My wishlist') : t('His wishlist') },
+    { key: 'reminders', label: t('Reminders'), title: t('My reminders') },
   ];
   const current = tabs.find((t) => t.key === tab)!;
   const openSettings = () => setSettings(true);
@@ -115,13 +124,18 @@ function Main() {
             {api.error && <Text style={[s.banner, s.bannerErr]}>{api.error}</Text>}
             {tab === 'groceries'
               ? <Groceries api={api} push={push} onSettings={openSettings} />
-              : <Wishlist key={tab} api={api} list={tab} who={current.who!} title={current.title} onSettings={openSettings} />}
+              : tab === 'reminders'
+                ? <Reminders push={push} rem={rem} onSettings={openSettings} />
+                : <Wishlist key={tab} api={api} list={tab} who={current.who!} title={current.title} onSettings={openSettings} />}
           </View>
         </KeyboardAvoidingView>
 
         <View style={[s.tabBar, { paddingBottom: bottom }]}>
           {tabs.map((t) => {
-            const count = api.items.filter((i) => i.list === t.key && !i.done).length;
+            // Reminders: how many are due now. Lists: what's on them.
+            const count = t.key === 'reminders'
+              ? rem.list.filter((r) => isDue(r, now)).length
+              : api.items.filter((i) => i.list === t.key && !i.done).length;
             const on = tab === t.key;
             return (
               <Pressable key={t.key} style={s.tab} onPress={() => { if (!on) tap(); setTab(t.key); }}
@@ -129,7 +143,7 @@ function Main() {
                 <View style={[s.tabInner, on && s.tabOn]}>
                   {t.who
                     ? <Avatar who={t.who} avatars={api.avatars} size={26} faded={!on} />
-                    : <Text style={{ fontSize: 21, lineHeight: 26, opacity: on ? 1 : 0.5 }}>🛒</Text>}
+                    : <Text style={{ fontSize: 21, lineHeight: 26, opacity: on ? 1 : 0.5 }}>{t.key === 'reminders' ? '⏰' : '🛒'}</Text>}
                   <Text style={[s.tabLabel, on && s.tabLabelOn]}>{t.label}</Text>
                   {count > 0 && <View style={s.badge}><Text style={s.badgeText}>{count}</Text></View>}
                 </View>
@@ -163,16 +177,16 @@ const s = StyleSheet.create({
     flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line,
     paddingTop: 6, paddingHorizontal: 8,
   },
-  tab: { flex: 1, alignItems: 'center' },
+  tab: { flex: 1, alignItems: 'center', minWidth: 0 },
   tabInner: {
-    alignItems: 'center', justifyContent: 'center', height: TAB_BAR - 10, minWidth: 84,
-    paddingHorizontal: 10, borderRadius: R.md,
+    alignItems: 'center', justifyContent: 'center', height: TAB_BAR - 10, minWidth: 70,
+    paddingHorizontal: 6, borderRadius: R.md,
   },
   tabOn: { backgroundColor: C.pinkSoft },
   tabLabel: { fontSize: 12, color: C.muted, marginTop: 2, fontWeight: '600' },
   tabLabelOn: { color: C.pinkDark, fontWeight: '800' },
   badge: {
-    position: 'absolute', top: 2, right: 14, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5,
+    position: 'absolute', top: 2, right: 8, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5,
     backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center',
   },
   badgeText: { color: '#fff', fontSize: 11, fontWeight: '800' },

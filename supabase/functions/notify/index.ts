@@ -6,6 +6,11 @@
 //   { action: 'shopping', household, who }             -> "I'm at the store" to the other person
 //   { action: 'test', household }                      -> notify this person's own phones
 //
+// And, from the database's once-a-minute timer (6-reminders.sql), with no sign-in:
+//   { action: 'due' } -> sends the reminders that are due, each only to the phones of the
+//                        person who wrote it. Each reminder is sent once, however often this
+//                        is called, so it's harmless for anyone to call it.
+//
 // Needs supabase/3-notifications.sql. For the Android app it also needs the secret
 // FCM_SERVICE_ACCOUNT (the Firebase service account JSON) under Edge Functions > Secrets.
 
@@ -67,6 +72,10 @@ type Device = {
   p256dh: string | null; auth: string | null; lang?: string | null;
 };
 type Who = 'her' | 'him';
+type DueRow = {
+  id: string; user_id: string; title: string; note: string | null; due_at: string; tz: string;
+  repeat: string; kind: 'due' | 'early'; next_at: string;
+};
 type GroceryRow = { title: string; note?: string | null; image?: string | null };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -129,6 +138,84 @@ export function words(
   return { title, body };
 }
 
+// ---------- Reminders ----------
+
+function zoned(tz: string, opts: Intl.DateTimeFormatOptions, lang: string) {
+  try {
+    return new Intl.DateTimeFormat(lang === 'he' ? 'he-IL' : 'en-GB', { ...opts, timeZone: tz });
+  } catch {
+    return new Intl.DateTimeFormat(lang === 'he' ? 'he-IL' : 'en-GB', { ...opts, timeZone: 'UTC' });
+  }
+}
+
+/** "Thu 17 Dec, 09:00" / "יום ה׳, 17 בדצמ׳, 09:00", in the reminder's own time zone. */
+export function whenText(iso: string, tz: string, lang: string): string {
+  return zoned(tz, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }, lang)
+    .format(new Date(iso));
+}
+
+/** Calendar days from now until then, counted in that time zone (0 = today). */
+export function daysUntil(iso: string, tz: string, now = Date.now()): number {
+  const ymd = (t: number) => {
+    const parts = Object.fromEntries(
+      zoned(tz, { year: 'numeric', month: '2-digit', day: '2-digit' }, 'en').formatToParts(new Date(t)).map((p) => [p.type, p.value]),
+    );
+    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+  };
+  return Math.round((ymd(Date.parse(iso)) - ymd(now)) / 86400000);
+}
+
+/** "Tomorrow", "In 2 weeks", "בעוד שבוע", ... */
+export function inDays(n: number, lang: string): string {
+  const he = lang === 'he';
+  if (n <= 0) return he ? 'היום' : 'Today';
+  if (n === 1) return he ? 'מחר' : 'Tomorrow';
+  if (n === 2) return he ? 'בעוד יומיים' : 'In 2 days';
+  if (n % 7 === 0) {
+    const w = n / 7;
+    if (he) return w === 1 ? 'בעוד שבוע' : w === 2 ? 'בעוד שבועיים' : `בעוד ${w} שבועות`;
+    return w === 1 ? 'In 1 week' : `In ${w} weeks`;
+  }
+  return he ? `בעוד ${n} ימים` : `In ${n} days`;
+}
+
+/** The notification for a reminder, in the language of the phone it goes to. */
+export function reminderWords(r: DueRow, lang: string, now = Date.now()): Message {
+  const he = lang === 'he';
+  const title = r.title.trim().replace(/\s+/g, ' ').slice(0, 120);
+  const note = r.note?.trim().replace(/\s+/g, ' ').slice(0, 200) || null;
+  const data = { open: 'reminders' };
+  if (r.kind === 'early') {
+    const when = `${inDays(daysUntil(r.due_at, r.tz, now), lang)} · ${whenText(r.due_at, r.tz, lang)}`;
+    return {
+      title: he ? `🔔 בקרוב: ${title}` : `🔔 Coming up: ${title}`,
+      body: note ? `${when} · ${note}` : when,
+      data, channel: 'reminders',
+    };
+  }
+  return { title: `⏰ ${title}`, body: note ?? (he ? 'תזכורת' : 'Reminder'), data, channel: 'reminders' };
+}
+
+/** Sends every reminder that is due, each only to its owner's phones. */
+async function sendDue() {
+  const { data, error } = await admin.rpc('claim_due_reminders');
+  if (error) throw new Error(`Can't read reminders. Did you run 6-reminders.sql? (${error.message})`);
+  const rows = (data ?? []) as DueRow[];
+  if (!rows.length) return { reminders: 0, sent: 0, failed: [] };
+  const owners = [...new Set(rows.map((r) => r.user_id))];
+  const { data: devs } = await admin.from('push_devices').select('*').in('user_id', owners);
+  const devices = (devs ?? []) as Device[];
+  const results = await Promise.all(rows.map((r) => {
+    const mine = devices.filter((d) => d.user_id === r.user_id);
+    return mine.length ? send(mine, (d) => reminderWords(r, d.lang ?? 'en')) : null;
+  }));
+  return {
+    reminders: rows.length,
+    sent: results.reduce((n, x) => n + (x?.sent ?? 0), 0),
+    failed: results.flatMap((x) => x?.failed ?? []),
+  };
+}
+
 async function send(devices: Device[], messageFor: (d: Device) => Message) {
   const sa = devices.some((d) => d.kind === 'fcm') ? serviceAccount() : null;
   const vapid = devices.some((d) => d.kind === 'web') ? await vapidKeys() : null;
@@ -169,12 +256,15 @@ export async function handle(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply({ error: 'Use POST' }, 405);
   try {
+    const body = await req.json().catch(() => ({}));
+    // The database's timer: no sign-in needed (see the top of this file).
+    if (body?.action === 'due') return reply(await sendDue());
+
     const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
     const { data: auth } = await admin.auth.getUser(jwt);
     const user = auth?.user;
     if (!user) return reply({ error: 'Not signed in' }, 401);
 
-    const body = await req.json().catch(() => ({}));
     if (body?.action === 'key') return reply({ key: (await vapidKeys()).publicKey });
 
     // Which shared list is this person part of?

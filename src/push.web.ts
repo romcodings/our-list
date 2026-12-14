@@ -84,9 +84,14 @@ export function onNewAddress(cb: (r: Registration) => void): () => void {
 }
 
 /** Calls back when a notification is tapped while the app is already open. */
-export function onOpenedFromNotification(cb: () => void): () => void {
+export function onOpenedFromNotification(cb: (open?: string) => void): () => void {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return () => {};
-  const listener = (e: MessageEvent) => { if (e.data?.type === 'open-groceries') cb(); };
+  // The app was closed: the service worker opened it with ?open=reminders.
+  if (typeof location !== 'undefined' && /[?&]open=reminders\b/.test(location.search)) {
+    setTimeout(() => cb('reminders'), 0);
+    history.replaceState(null, '', location.pathname);
+  }
+  const listener = (e: MessageEvent) => { if (e.data?.type === 'open-groceries') cb(e.data.open); };
   navigator.serviceWorker.addEventListener('message', listener);
   return () => navigator.serviceWorker.removeEventListener('message', listener);
 }

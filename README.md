@@ -17,6 +17,14 @@ A shared app for two:
   **Paste**) and the name, price and picture fill in by themselves. Prices can be typed or
   corrected by hand, and the list shows the total. **✓ Got it** moves a wish to the
   "🎉 Got it" section.
+- **⏰ Reminders**: your own private reminders, for later today or weeks ahead ("renew the
+  passport", in 3 weeks). Pick a quick time (in 1 hour, tomorrow morning, in 2 weeks…) or any
+  day and time on the calendar. Optionally get a heads-up a day, a week or two weeks before, and
+  repeat it every day, week, month or year. Only the phone that wrote a reminder can see it, and
+  only that phone gets the notification. Due reminders move to the top with **⏰ 1 hour** /
+  **⏰ Tomorrow** to snooze them; tap ○ when it's done.
+  (Reminders belong to the app on that phone: if the app is deleted or its data is cleared,
+  that phone's reminders can't be brought back.)
 - **Undo**: removing, clearing or marking a wish as "Got it" shows a short message with **Undo**.
 - **Your pictures**: under ⚙️ each of you can pick a photo from your phone to use instead of
   the 👩 / 🧑 emoji. It's cropped to a circle, shrunk to a tiny JPEG and stored in your own
@@ -47,6 +55,9 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
    [`supabase/4-no-code.sql`](supabase/4-no-code.sql) and
    [`supabase/5-notes-and-hebrew.sql`](supabase/5-notes-and-hebrew.sql) (amounts, notes and
    who added each item; run it again after `3-notifications.sql` if you set that up later).
+   Reminders need [`supabase/6-reminders.sql`](supabase/6-reminders.sql), run after
+   `3-notifications.sql`. Once GitHub has the `SUPABASE_ACCESS_TOKEN` secret (step 5), every
+   build runs files 5 and 6 by itself, so you don't need to paste those two.
 3. Go to **Authentication → Sign In / Providers** and turn on both **Allow new users to sign
    up** and **Allow anonymous sign-ins**.
    (Nobody needs an email or password; every phone that opens the app joins your lists.)
@@ -112,6 +123,10 @@ The iPhone needs nothing extra. Android needs Firebase, Google's free notificati
 5. On each phone, tap **Turn on** on the grocery list (on iPhone, from the home-screen app), then
    ⚙️ → **Send a test**.
 
+Reminders use the same notifications. A timer in the database (set up by `6-reminders.sql`,
+using Supabase's `pg_cron` and `pg_net`) checks every minute and, only when a reminder is due,
+calls the notify function, which sends it to the phones of the person who wrote it.
+
 ## Updating the app
 
 Push a change to `main`. The iPhone version updates by itself the next time it opens online.
@@ -139,6 +154,9 @@ npx expo start         # scan the QR code with the Expo Go app
 - `src/i18n.ts`: the Hebrew translations, right-to-left layout and the language setting.
   Text is written in English in the code (`t('Add')`) and looked up in the Hebrew list.
 - `src/components/EditItem.tsx`: the box for renaming a grocery and setting its amount or note.
+- `src/reminders.ts`, `src/screens/Reminders.tsx`, `src/components/ReminderSheet.tsx`: the
+  reminders, their times and the calendar. `supabase/6-reminders.sql` keeps them private
+  (each sign-in sees only its own) and runs the once-a-minute timer.
 - `src/updates.ts`: checks GitHub for a newer Android build.
 - `public/sw.js`: lets the iPhone home-screen app open without internet, and shows its
   notifications.

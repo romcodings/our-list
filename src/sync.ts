@@ -37,7 +37,7 @@ const iPhone = Platform.OS === 'web' && typeof navigator !== 'undefined'
   && /iPhone|iPad|iPod/.test(navigator.userAgent);
 const defaultWho: Who | null = Platform.OS === 'android' ? 'him' : iPhone ? 'her' : null;
 
-const uuid = () =>
+export const uuid = () =>
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);

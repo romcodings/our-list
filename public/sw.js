@@ -66,18 +66,20 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Tapping it opens the app on the grocery list (or brings the open app to the front).
+// Tapping it opens the app on the grocery list, or on the reminders for a reminder
+// (or brings the open app to the front).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const target = (event.notification.data || {}).open === 'reminders' ? 'reminders' : '';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((open) => {
       for (const client of open) {
         if ('focus' in client) {
-          client.postMessage({ type: 'open-groceries' });
+          client.postMessage({ type: 'open-groceries', open: target || undefined });
           return client.focus();
         }
       }
-      return self.clients.openWindow(self.registration.scope);
+      return self.clients.openWindow(self.registration.scope + (target ? '?open=reminders' : ''));
     }),
   );
 });
