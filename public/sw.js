@@ -12,6 +12,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // The Android app's download (and its version note): straight from the network, never saved here.
+  if (/\/(our-lists\.apk|apk\.json)$/.test(url.pathname)) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(

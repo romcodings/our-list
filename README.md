@@ -83,9 +83,13 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
 
 ### 3. Install
 
-- **Android:** on the phone, open
-  `https://github.com/<you>/<repo>/releases/latest/download/our-lists.apk`
-  and install it (allow your browser to install apps when asked).
+- **Android:** on the phone, open `https://<you>.github.io/<repo>/our-lists.apk` in Chrome
+  and install it (allow Chrome to install apps when asked). Wait for "Download complete", then
+  open it from Chrome or Files, not from WhatsApp or Drive. (The same APK is also on GitHub:
+  `https://github.com/<you>/<repo>/releases/latest/download/our-lists.apk`.)
+  If Android says "package appears to be invalid", the downloaded copy is broken: delete it
+  from Files › Downloads and download again. If it keeps happening on an update, uninstall Our
+  Lists and install it fresh: your lists, pictures and reminders are kept on the server.
 - **iPhone:** in **Safari**, open `https://<you>.github.io/<repo>/`, tap **Share**, then
   **Add to Home Screen**, and open Our Lists from the new icon from then on (home-screen apps
   keep their own storage, separate from Safari, and only they can get notifications).
@@ -137,7 +141,8 @@ calls the notify function, which sends it to the phones set to the person it bel
 
 Push a change to `main`. The iPhone version updates by itself the next time it opens online.
 The Android app shows "A new version is ready"; tap it (or open the APK link again) and install
-over the old version. Your lists are kept.
+over the old version. Your lists are kept. Each build has its own version number (shown at the
+bottom of ⚙️), so a new APK always installs as an update.
 
 ## Working on it locally
 

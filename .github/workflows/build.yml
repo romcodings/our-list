@@ -2,7 +2,8 @@ name: Build app
 
 # Runs on every push to main, or by hand from the Actions tab ("Run workflow").
 # - Android: builds an APK and attaches it to a GitHub Release.
-#   Download link: https://github.com/<you>/<repo>/releases/latest/download/our-lists.apk
+#   Download link: https://<you>.github.io/<repo>/our-lists.apk (a copy on the website: a plain
+#   link that doesn't expire mid-download), or github.com/<you>/<repo>/releases/latest/download/our-lists.apk
 # - Web (for iPhone): publishes to GitHub Pages at https://<you>.github.io/<repo>/
 # - Notifications: deploys supabase/functions/notify to Supabase (needs the
 #   SUPABASE_ACCESS_TOKEN secret), and puts Firebase into the APK (needs the
@@ -48,7 +49,9 @@ jobs:
           fi
 
   web:
-    needs: check
+    # Waits for the APK, to put a copy on the website. Still publishes if the Android build failed.
+    needs: [check, android]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -64,6 +67,22 @@ jobs:
         run: npx expo export --platform web --output-dir dist
         env:
           WEB_BASE_URL: /${{ github.event.repository.name }}
+      - name: Add this build's APK to the website
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: apk
+          path: dist
+      - name: Say which build it is (the Android app checks this for updates)
+        run: |
+          if [ -f dist/our-lists.apk ]; then
+            echo "{\"build\": ${{ github.run_number }}, \"bytes\": $(stat -c %s dist/our-lists.apk)}" > dist/apk.json
+            echo "::notice title=APK on the website::build ${{ github.run_number }}, sha256 $(sha256sum dist/our-lists.apk | cut -c1-64)"
+          else
+            # No new APK this time: keep the last published one on the website.
+            curl -fsSL -o dist/our-lists.apk "https://github.com/${{ github.repository }}/releases/latest/download/our-lists.apk" \
+              || { rm -f dist/our-lists.apk; echo "::warning::No APK on the website this time."; }
+          fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -121,14 +140,22 @@ jobs:
         # Phones only (ARM). Skipping the x86 emulator builds halves the download size.
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
       - run: mv android/app/build/outputs/apk/release/app-release.apk our-lists.apk
+      # Handed to the web job, which puts a copy on the website.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: our-lists.apk
+          retention-days: 1
+          compression-level: 0
       - name: Publish APK
         uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
           name: Our Lists (build ${{ github.run_number }})
           body: |
-            Install on Android: open this link on the phone and allow installing from your browser.
-            https://github.com/${{ github.repository }}/releases/latest/download/our-lists.apk
+            Install on Android: open this link in Chrome on the phone and allow installing from Chrome.
+            ${{ env.EXPO_PUBLIC_WEB_URL }}our-lists.apk
+            (or https://github.com/${{ github.repository }}/releases/latest/download/our-lists.apk)
           files: our-lists.apk
           make_latest: true
 
