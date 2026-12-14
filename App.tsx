@@ -15,6 +15,7 @@ import { Groceries } from './src/screens/Groceries';
 import { Wishlist } from './src/screens/Wishlist';
 import { Settings } from './src/screens/Settings';
 import { Reminders } from './src/screens/Reminders';
+import { Home } from './src/screens/Home';
 import { isDue, useNow, useReminders } from './src/reminders';
 import { Setup, inIosBrowser, ui } from './src/screens/Setup';
 import { tap } from './src/haptics';
@@ -33,15 +34,16 @@ export default function App() {
 }
 
 const TAB_BAR = 62;
-type Tab = ListKey | 'reminders';
+type Tab = 'home' | ListKey | 'reminders';
 const TIP_KEY = 'ourlists-homescreen-tip';
+const ICON: Partial<Record<Tab, string>> = { home: '🏠', groceries: '🛒', reminders: '⏰' };
 
 function Main() {
   const { rtl } = useLang();
   const api = useOurLists();
   const insets = useSafeAreaInsets();
   const updateUrl = useAppUpdate();
-  const [tab, setTab] = useState<Tab>('groceries');
+  const [tab, setTab] = useState<Tab>('home');
   const [settings, setSettings] = useState(false);
   const push = usePush(api);
   const rem = useReminders(api.phase === 'ready' && !!api.household, api.who);
@@ -93,6 +95,7 @@ function Main() {
 
   const mine = (w: Who) => api.who === w;
   const tabs: { key: Tab; who?: Who; label: string; title: string }[] = [
+    { key: 'home', label: t('Home'), title: t('Home') },
     { key: 'groceries', label: t('Groceries'), title: t('We ran out of') },
     { key: 'her', who: 'her', label: mine('her') ? t('Mine') : t('Hers'), title: mine('her') ? t('My wishlist') : t('Her wishlist') },
     { key: 'his', who: 'him', label: mine('him') ? t('Mine') : t('His'), title: mine('him') ? t('My wishlist') : t('His wishlist') },
@@ -122,7 +125,9 @@ function Main() {
             )}
             {api.offline && <Text style={s.banner}>{t('Offline · showing your saved lists')}</Text>}
             {api.error && <Text style={[s.banner, s.bannerErr]}>{api.error}</Text>}
-            {tab === 'groceries'
+            {tab === 'home'
+              ? <Home api={api} who={api.who} rem={rem} push={push} onSettings={openSettings} go={setTab} />
+              : tab === 'groceries'
               ? <Groceries api={api} push={push} onSettings={openSettings} />
               : tab === 'reminders'
                 ? <Reminders push={push} rem={rem} onSettings={openSettings} />
@@ -132,19 +137,19 @@ function Main() {
 
         <View style={[s.tabBar, { paddingBottom: bottom }]}>
           {tabs.map((t) => {
-            // Reminders: how many are due now. Lists: what's on them.
-            const count = t.key === 'reminders'
+            // Reminders: how many are due now. Lists: what's on them. Home: none.
+            const count = t.key === 'home' ? 0 : t.key === 'reminders'
               ? rem.list.filter((r) => isDue(r, now)).length
               : api.items.filter((i) => i.list === t.key && !i.done).length;
             const on = tab === t.key;
             return (
               <Pressable key={t.key} style={s.tab} onPress={() => { if (!on) tap(); setTab(t.key); }}
-                accessibilityRole="tab" accessibilityState={{ selected: on }}>
+                accessibilityRole="tab" aria-selected={on}>
                 <View style={[s.tabInner, on && s.tabOn]}>
                   {t.who
                     ? <Avatar who={t.who} avatars={api.avatars} size={26} faded={!on} />
-                    : <Text style={{ fontSize: 21, lineHeight: 26, opacity: on ? 1 : 0.5 }}>{t.key === 'reminders' ? '⏰' : '🛒'}</Text>}
-                  <Text style={[s.tabLabel, on && s.tabLabelOn]}>{t.label}</Text>
+                    : <Text style={{ fontSize: 21, lineHeight: 26, opacity: on ? 1 : 0.5 }}>{ICON[t.key]}</Text>}
+                  <Text style={[s.tabLabel, on && s.tabLabelOn]} numberOfLines={1}>{t.label}</Text>
                   {count > 0 && <View style={s.badge}><Text style={s.badgeText}>{count}</Text></View>}
                 </View>
               </Pressable>
@@ -175,18 +180,18 @@ const s = StyleSheet.create({
   tipX: { color: '#7A5B00', fontSize: 15 },
   tabBar: {
     flexDirection: 'row', backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: C.line,
-    paddingTop: 6, paddingHorizontal: 8,
+    paddingTop: 6, paddingHorizontal: 4,
   },
   tab: { flex: 1, alignItems: 'center', minWidth: 0 },
   tabInner: {
-    alignItems: 'center', justifyContent: 'center', height: TAB_BAR - 10, minWidth: 70,
-    paddingHorizontal: 6, borderRadius: R.md,
+    alignItems: 'center', justifyContent: 'center', height: TAB_BAR - 10, minWidth: 60, maxWidth: '100%',
+    paddingHorizontal: 3, borderRadius: R.md,
   },
   tabOn: { backgroundColor: C.pinkSoft },
-  tabLabel: { fontSize: 12, color: C.muted, marginTop: 2, fontWeight: '600' },
+  tabLabel: { fontSize: 12, color: C.muted, marginTop: 2, fontWeight: '600', letterSpacing: -0.2 },
   tabLabelOn: { color: C.pinkDark, fontWeight: '800' },
   badge: {
-    position: 'absolute', top: 2, right: 8, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5,
+    position: 'absolute', top: 2, right: 4, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5,
     backgroundColor: C.pink, alignItems: 'center', justifyContent: 'center',
   },
   badgeText: { color: '#fff', fontSize: 11, fontWeight: '800' },

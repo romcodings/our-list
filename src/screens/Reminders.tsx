@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { PushApi } from '../notifications';
 import {
-  NewReminder, Reminder, RemindersApi, earlyText, isDue, nextAfter, repeatText, untilText, useNow, whenText,
+  NewReminder, Reminder, RemindersApi, complete, earlyText, isDue, repeatText, untilText, useNow, whenText,
 } from '../reminders';
 import { ReminderSheet } from '../components/ReminderSheet';
 import { Header } from '../components/Header';
@@ -51,14 +51,9 @@ export function Reminders({ push, rem, onSettings }: {
   // Ticking a repeating reminder moves it to its next time; others go to "Done".
   const tick = (r: Reminder) => {
     tap();
-    if (r.repeat !== 'none') {
-      const next = nextAfter(r.due_at, r.repeat, Math.max(now, Date.parse(r.due_at)));
-      rem.update(r.id, { due_at: next }).then(failed);
-      toast(t('Next: {when}', { when: whenText(next, now) }), () => rem.update(r.id, { due_at: r.due_at }));
-    } else {
-      rem.update(r.id, { done: true }).then(failed);
-      toast(t('Done ✓'), () => rem.update(r.id, { done: false }));
-    }
+    const c = complete(rem, r, now);
+    c.saved.then(failed);
+    toast(c.text, c.undo);
   };
 
   const snooze = (r: Reminder, until: Date) => {

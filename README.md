@@ -2,6 +2,17 @@
 
 A shared app for two:
 
+- **🏠 Home**: the app opens on a summary of everything:
+  - a greeting with what needs you now, or what's next;
+  - three tiles (reminders due or this week, groceries to buy, the other one's wishes) that open
+    their tab;
+  - one box to add anything: pick **Groceries**, **Reminder** or **My wishlist** under it;
+  - your week: seven days with a dot for each reminder (repeating ones included). Tap a day to
+    see it, then **+ Remind me on this day**;
+  - what to buy, as chips: tap one once it's in the basket (with Undo). Things the other one
+    added today stand out in pink. **🛒 I'm at the store** is here too;
+  - gift ideas: the other one's wishlist with pictures and the total;
+  - **Lately**: what was added in the last two weeks, by whom and when.
 - **🛒 We ran out of**: type what's finished at home. Several at once works too
   ("milk, eggs, bread"), and each item gets a matching emoji. Tap the ○ when you buy it; it
   moves to "Bought", and tapping it there adds it back the next time you run out. Typing
@@ -157,7 +168,9 @@ npx expo start         # scan the QR code with the Expo Go app
 ## How it works
 
 - `App.tsx`: the frame: tabs, banners and which screen to show.
-- `src/screens/`: Groceries, Wishlist, Settings and the first-time Setup.
+- `src/screens/`: Home, Groceries, Wishlist, Reminders, Settings and the first-time Setup.
+- `src/addItems.ts`, `src/atStore.ts`: adding groceries and wishes, and "I'm at the store",
+  shared by Home and the lists.
 - `src/components/`: shared pieces (header, round picture, the Undo message).
 - `src/theme.ts`: colours and corner sizes in one place.
 - `src/sync.ts`: sign-in, the shared space, live sync and the offline copy.

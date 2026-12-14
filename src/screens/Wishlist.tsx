@@ -5,7 +5,8 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Api, Item, ListKey, Who } from '../sync';
-import { currencySymbol, extractUrl, fetchLinkInfo, formatAmount, parseAmount } from '../linkInfo';
+import { currencySymbol, extractUrl, formatAmount, parseAmount } from '../linkInfo';
+import { addWish } from '../addItems';
 import { useToast } from '../components/Toast';
 import { Header } from '../components/Header';
 import { Avatar } from '../components/Avatar';
@@ -34,24 +35,11 @@ export function Wishlist({ api, list, who, title, onSettings }: {
   const mainCurrency = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   const total = open.reduce((sum, w) => sum + parseAmount(w.price), 0);
 
-  const add = async (raw = input) => {
-    const text = raw.trim();
-    if (!text) return;
+  const add = (raw = input) => {
+    if (!raw.trim()) return;
     setInput('');
     tap();
-    const url = extractUrl(text);
-    if (!url) { api.add(list, { title: text }); return; }
-    setLoading(true);
-    const info = await fetchLinkInfo(url, api.fetchPage);
-    setLoading(false);
-    const note = text.replace(url, '').trim();
-    api.add(list, {
-      url,
-      title: (info.title || note || url).slice(0, 500),
-      price: info.price ?? null,
-      currency: info.currency ?? null,
-      image: info.image ?? null,
-    });
+    addWish(api, list, raw, { toast, reading: setLoading });
   };
 
   const paste = async () => {

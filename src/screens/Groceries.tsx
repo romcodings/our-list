@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text,
   TextInput, View,
@@ -6,20 +6,18 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { Api, Item } from '../sync';
 import { groceryEmoji } from '../groceryEmoji';
-import { currencySymbol, extractUrl, fetchLinkInfo, hostOf, productName } from '../linkInfo';
+import { currencySymbol, extractUrl, hostOf } from '../linkInfo';
+import { addGroceries, same } from '../addItems';
+import { useAtStore } from '../atStore';
 import { useToast } from '../components/Toast';
 import { Header } from '../components/Header';
 import { Avatar } from '../components/Avatar';
-import { EditItem, splitAmount, withAmount } from '../components/EditItem';
+import { EditItem } from '../components/EditItem';
 import type { PushApi } from '../notifications';
 import { alignStart, dirStyle, t, useLang } from '../i18n';
 import { tap } from '../haptics';
 import { C, R, shadow } from '../theme';
 
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-// After "I'm at the store", don't send it again for 20 minutes (kept across tab switches).
-const STORE_QUIET_MS = 20 * 60 * 1000;
-let storeToldUntil = 0;
 
 export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; onSettings: () => void }) {
   const toast = useToast();
@@ -29,8 +27,7 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
   const [reading, setReading] = useState(false);
   const [viewId, setViewId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
-  const [recentlyTold, setRecentlyTold] = useState(() => storeToldUntil > Date.now());
-  const storeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { told: recentlyTold, knows, atStore } = useAtStore(api);
 
   const all = api.items.filter((i) => i.list === 'groceries');
   const need = all.filter((i) => !i.done);
@@ -40,51 +37,13 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
   const toHer = api.who !== 'her'; // who gets told: the other person
   const start = alignStart(rtl);
 
-  // A product link: read its name and picture, so it's clear exactly what to buy.
-  const addLink = async (raw: string, url: string) => {
-    setText('');
-    tap();
-    const existing = all.find((i) => i.url === url);
-    if (existing) {
-      if (existing.done) api.update(existing.id, { done: false, added_by: api.who });
-      else toast(t('Already on the list'));
-      return;
-    }
-    setReading(true);
-    const info = await fetchLinkInfo(url, api.fetchPage);
-    setReading(false);
-    const note = raw.replace(url, '').trim();
-    api.add('groceries', {
-      url,
-      title: (productName(info.title) || note || url).slice(0, 500),
-      image: info.image ?? null,
-      price: info.price ?? null,
-      currency: info.currency ?? null,
-    });
-  };
-
-  // "milk, eggs, bread" adds three items; "milk x2" adds milk with ×2.
+  // "milk, eggs, bread" adds three items; "milk x2" adds milk with ×2; a link shows its picture.
   // Things bought before come back instead of duplicating.
   const add = (raw = text) => {
-    const url = extractUrl(raw);
-    if (url) { addLink(raw.trim(), url); return; }
-    const names = raw.split(/[,\n]+/).map((n) => n.trim()).filter(Boolean);
-    if (!names.length) return;
+    if (!raw.split(/[,\n]+/).some((n) => n.trim())) return;
     setText('');
     tap();
-    for (const name of names) {
-      const { title, amount } = api.extras ? splitAmount(name) : { title: name, amount: null };
-      const existing = all.find((i) => same(i.title, title));
-      if (existing) {
-        const patch: Partial<Item> = {};
-        if (existing.done) Object.assign(patch, { done: false, added_by: api.who });
-        if (amount) patch.note = withAmount(existing.note, amount);
-        if (Object.keys(patch).length) api.update(existing.id, patch);
-        else if (names.length === 1) toast(t('Already on the list'));
-      } else {
-        api.add('groceries', { title, note: amount && amount > 1 ? `×${amount}` : null });
-      }
-    }
+    addGroceries(api, raw, { toast, reading: setReading });
   };
 
   const paste = async () => {
@@ -107,32 +66,6 @@ export function Groceries({ api, push, onSettings }: { api: Api; push: PushApi; 
     const gone = bought;
     api.remove(gone.map((b) => b.id));
     toast(gone.length === 1 ? t('Cleared 1 item') : t('Cleared {n} items', { n: gone.length }), () => api.restore(gone));
-  };
-
-  // "I'm at the store": a few seconds to undo a mistaken tap, then the other phone is told.
-  const knows = toHer ? t('✓ She knows') : t('✓ He knows');
-  const atStore = () => {
-    if (recentlyTold) { toast(knows); return; }
-    if (storeTimer.current) return;
-    tap();
-    const cancel = () => {
-      if (storeTimer.current) clearTimeout(storeTimer.current);
-      storeTimer.current = null;
-    };
-    toast(toHer ? t("Telling her you're at the store…") : t("Telling him you're at the store…"), cancel);
-    storeTimer.current = setTimeout(async () => {
-      storeTimer.current = null;
-      const r = await api.atStore();
-      if (!r) toast(t("Couldn't send. Check your connection."));
-      else if (r.sent > 0) {
-        storeToldUntil = Date.now() + STORE_QUIET_MS;
-        setRecentlyTold(true);
-        setTimeout(() => setRecentlyTold(false), STORE_QUIET_MS);
-        toast(toHer ? t("Sent ✓ She'll get a notification.") : t("Sent ✓ He'll get a notification."));
-      } else {
-        toast(toHer ? t("She hasn't turned on notifications yet.") : t("He hasn't turned on notifications yet."));
-      }
-    }, 4000);
   };
 
   // While typing, offer matching things you've bought before.

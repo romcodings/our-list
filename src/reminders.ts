@@ -166,7 +166,7 @@ function fmt(d: Date, o: Intl.DateTimeFormatOptions) {
     return d.toLocaleString();
   }
 }
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+export const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const daysIn = (y: number, m: number) => new Date(y, m + 1, 0).getDate();
 
 /** Calendar days from today (0 = today, 1 = tomorrow, -1 = yesterday). */
@@ -176,6 +176,8 @@ export const dayDiff = (d: Date, now: number) =>
 export const timeText = (d: Date) => fmt(d, { hour: '2-digit', minute: '2-digit', hour12: false });
 export const monthText = (d: Date) => fmt(d, { month: 'long', year: 'numeric' });
 export const weekdayLetter = (d: Date) => fmt(d, { weekday: 'narrow' });
+/** "Monday, 14 December" */
+export const dayText = (d: Date) => fmt(d, { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** "Today 20:00", "Tomorrow 09:00", "Thu 17 Dec, 09:00", "3 Feb 2028, 09:00" */
 export function whenText(iso: string, now: number): string {
@@ -265,4 +267,36 @@ export function nextAfter(iso: string, repeat: Repeat, after: number): string {
     if (d.getTime() > after) return d.toISOString();
   }
   return iso;
+}
+
+/** Every time a reminder comes up from `from` until `to` (repeats included), as times in ms. */
+export function occurrences(r: Reminder, from: number, to: number): number[] {
+  let at = Date.parse(r.due_at);
+  if (r.repeat === 'none') return at >= from && at < to ? [at] : [];
+  if (at < from) at = Date.parse(nextAfter(r.due_at, r.repeat, from - 1));
+  const out: number[] = [];
+  while (at < to && out.length < 50) {
+    if (at >= from) out.push(at);
+    const next = Date.parse(nextAfter(r.due_at, r.repeat, at));
+    if (!(next > at)) break;
+    at = next;
+  }
+  return out;
+}
+
+/** Ticking a reminder: a repeating one moves on to its next time, others are done. */
+export function complete(rem: RemindersApi, r: Reminder, now: number) {
+  if (r.repeat !== 'none') {
+    const next = nextAfter(r.due_at, r.repeat, Math.max(now, Date.parse(r.due_at)));
+    return {
+      saved: rem.update(r.id, { due_at: next }),
+      text: t('Next: {when}', { when: whenText(next, now) }),
+      undo: () => { rem.update(r.id, { due_at: r.due_at }); },
+    };
+  }
+  return {
+    saved: rem.update(r.id, { done: true }),
+    text: t('Done ✓'),
+    undo: () => { rem.update(r.id, { done: false }); },
+  };
 }

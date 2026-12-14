@@ -12,9 +12,10 @@ import { C, R } from '../theme';
 const REPEATS: Repeat[] = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
 const MIN = 60_000;
 
-export function ReminderSheet({ initial, title: startTitle = '', now, onSave, onDelete, onClose }: {
+export function ReminderSheet({ initial, title: startTitle = '', at: startAt, now, onSave, onDelete, onClose }: {
   initial?: Reminder | null;
   title?: string;
+  at?: Date; // a new reminder's suggested time (e.g. a day picked on Home)
   now: number;
   onSave: (r: NewReminder) => void;
   onDelete?: () => void;
@@ -24,7 +25,7 @@ export function ReminderSheet({ initial, title: startTitle = '', now, onSave, on
   const start = alignStart(rtl);
   const [title, setTitle] = useState(initial?.title ?? startTitle);
   const [note, setNote] = useState(initial?.note ?? '');
-  const [at, setAt] = useState<Date | null>(initial ? new Date(initial.due_at) : null);
+  const [at, setAt] = useState<Date | null>(initial ? new Date(initial.due_at) : startAt ?? null);
   const [early, setEarly] = useState(initial?.early_minutes ?? 0);
   const [repeat, setRepeat] = useState<Repeat>(initial?.repeat ?? 'none');
   const [picking, setPicking] = useState(false);
