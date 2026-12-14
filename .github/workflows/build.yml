@@ -84,9 +84,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          cache-provider: basic # plain GitHub cache (the default one is a closed-source add-on)
       - run: npm ci
       - name: Add Firebase (for notifications), if set up
         env:
@@ -107,6 +104,10 @@ jobs:
           echo "EXPO_PUBLIC_FCM=1" >> "$GITHUB_ENV"
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
+      # After the project exists: the cache is keyed on its Gradle files.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic # plain GitHub cache (the default one is a closed-source add-on)
       - name: Build APK
         working-directory: android
         # Phones only (ARM). Skipping the x86 emulator builds halves the download size.
