@@ -44,7 +44,7 @@ function Main() {
   const [tab, setTab] = useState<Tab>('groceries');
   const [settings, setSettings] = useState(false);
   const push = usePush(api);
-  const rem = useReminders(api.phase === 'ready' && !!api.household);
+  const rem = useReminders(api.phase === 'ready' && !!api.household, api.who);
   const now = useNow();
   // Opened in a Safari tab instead of from the icon: point to the Home Screen app once.
   const [tipHidden, setTipHidden] = useState(true);

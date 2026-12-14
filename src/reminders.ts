@@ -1,11 +1,12 @@
-// Private reminders. Each one belongs to this phone's sign-in: the database lets nobody else
-// see it, and only this phone gets its notification (sent by the database's once-a-minute
-// timer through the notify function; see supabase/6-reminders.sql).
+// Private reminders. Each one belongs to a person (him or her: who this phone is set to). The
+// database lets nobody else see it, and only that person's phones get its notification (sent by
+// the database's once-a-minute timer through the notify function; see supabase/6-reminders.sql).
+// A reinstalled app gets them back, once it's set to the same person.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
-import { uuid } from './sync';
+import { uuid, Who } from './sync';
 import { getLang, t } from './i18n';
 
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -24,7 +25,6 @@ export type Reminder = {
 };
 export type NewReminder = Pick<Reminder, 'title' | 'note' | 'due_at' | 'early_minutes' | 'repeat'>;
 
-const CACHE_KEY = 'ourlists-reminders-v1';
 const MIN = 60_000;
 export const DAY_MIN = 24 * 60;
 
@@ -62,24 +62,38 @@ export function useNow(): number {
 
 export type RemindersApi = ReturnType<typeof useReminders>;
 
-export function useReminders(signedIn: boolean) {
+export function useReminders(signedIn: boolean, who: Who | null) {
   const [list, setList] = useState<Reminder[]>([]);
   // 'missing': the database doesn't have the reminders table yet.
   const [state, setState] = useState<'loading' | 'ready' | 'missing'>('loading');
   const fresh = useRef(false);
+  const asked = useRef(0); // so an older answer can't overwrite a newer one
+  const told = useRef<Who | null>(null); // who the server knows this phone as
+  const cacheKey = `ourlists-reminders-v2-${who ?? 'phone'}`;
 
-  // The saved copy first, so they show at once (and offline).
+  // The saved copy first, so they show at once (and offline). Each person has their own.
   useEffect(() => {
-    AsyncStorage.getItem(CACHE_KEY).then((raw) => {
-      if (!raw || fresh.current) return;
-      try { setList(JSON.parse(raw)); } catch { /* ignore a broken copy */ }
+    fresh.current = false;
+    let stale = false;
+    AsyncStorage.getItem(cacheKey).then((raw) => {
+      if (stale || fresh.current) return;
+      try { setList(raw ? JSON.parse(raw) : []); } catch { setList([]); }
     });
-  }, []);
+    return () => { stale = true; };
+  }, [cacheKey]);
 
   const refresh = useCallback(async () => {
     if (!signedIn) return;
     tickNow();
+    const n = ++asked.current;
+    // Tell the server whose phone this is first: that decides which reminders it shows.
+    if (who && told.current !== who) {
+      const res = await supabase.rpc('set_my_who', { p_who: who });
+      // PGRST202 / 42883: an older database (reminders still belong to the phone). Fine.
+      if (!res.error || res.error.code === 'PGRST202' || res.error.code === '42883') told.current = who;
+    }
     const { data, error } = await supabase.from('reminders').select('*').order('due_at', { ascending: true });
+    if (n !== asked.current) return;
     if (error) {
       // PGRST205 / 42P01: no such table (6-reminders.sql hasn't run yet). Anything else,
       // e.g. no connection: keep what we have.
@@ -89,7 +103,7 @@ export function useReminders(signedIn: boolean) {
     fresh.current = true;
     setList(data as Reminder[]);
     setState('ready');
-  }, [signedIn]);
+  }, [signedIn, who]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -100,8 +114,8 @@ export function useReminders(signedIn: boolean) {
   }, [signedIn, refresh]);
 
   useEffect(() => {
-    if (fresh.current) AsyncStorage.setItem(CACHE_KEY, JSON.stringify(list));
-  }, [list]);
+    if (fresh.current) AsyncStorage.setItem(cacheKey, JSON.stringify(list));
+  }, [list, cacheKey]);
 
   const run = async (op: PromiseLike<{ error: unknown }>) => {
     const { error } = await op;

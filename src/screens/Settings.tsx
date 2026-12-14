@@ -97,6 +97,7 @@ export function Settings({ api, push, visible, onClose }: {
                 </Pressable>
               ))}
             </View>
+            <Text style={[s.small, { marginTop: 6 }]}>{t('Your reminders go with this: on a new or reinstalled phone, choose the same and they come back.')}</Text>
 
             <Text style={s.label}>{t('Language')}</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>

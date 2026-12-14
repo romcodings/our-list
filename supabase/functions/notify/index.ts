@@ -68,12 +68,13 @@ async function vapidKeys(): Promise<VapidKeys> {
 }
 
 type Device = {
-  token: string; kind: 'fcm' | 'web'; who: string | null; user_id: string;
+  token: string; kind: 'fcm' | 'web'; who: string | null; user_id: string; household_id?: string;
   p256dh: string | null; auth: string | null; lang?: string | null;
 };
 type Who = 'her' | 'him';
 type DueRow = {
-  id: string; user_id: string; title: string; note: string | null; due_at: string; tz: string;
+  // Whose it is: a person (household + who), or, if those are empty, just the phone that wrote it.
+  id: string; household_id?: string | null; who?: string | null; user_id: string | null; title: string; note: string | null; due_at: string; tz: string;
   repeat: string; kind: 'due' | 'early'; next_at: string;
 };
 type GroceryRow = { title: string; note?: string | null; image?: string | null };
@@ -196,17 +197,27 @@ export function reminderWords(r: DueRow, lang: string, now = Date.now()): Messag
   return { title: `⏰ ${title}`, body: note ?? (he ? 'תזכורת' : 'Reminder'), data, channel: 'reminders' };
 }
 
+const person = (r: DueRow) => !!(r.household_id && r.who);
+/** Whether this phone is the reminder owner's: set to that person, or (older reminders) the phone that wrote it. */
+export const owns = (r: DueRow, d: Device) => (person(r)
+  ? d.household_id === r.household_id && d.who === r.who
+  : !!r.user_id && d.user_id === r.user_id);
+
 /** Sends every reminder that is due, each only to its owner's phones. */
 async function sendDue() {
   const { data, error } = await admin.rpc('claim_due_reminders');
   if (error) throw new Error(`Can't read reminders. Did you run 6-reminders.sql? (${error.message})`);
   const rows = (data ?? []) as DueRow[];
   if (!rows.length) return { reminders: 0, sent: 0, failed: [] };
-  const owners = [...new Set(rows.map((r) => r.user_id))];
-  const { data: devs } = await admin.from('push_devices').select('*').in('user_id', owners);
-  const devices = (devs ?? []) as Device[];
+  const households = [...new Set(rows.filter(person).map((r) => r.household_id!))];
+  const phones = [...new Set(rows.filter((r) => !person(r) && r.user_id).map((r) => r.user_id!))];
+  const found = await Promise.all([
+    households.length ? admin.from('push_devices').select('*').in('household_id', households) : null,
+    phones.length ? admin.from('push_devices').select('*').in('user_id', phones) : null,
+  ]);
+  const devices = [...new Map(found.flatMap((f) => (f?.data ?? []) as Device[]).map((d) => [d.token, d])).values()];
   const results = await Promise.all(rows.map((r) => {
-    const mine = devices.filter((d) => d.user_id === r.user_id);
+    const mine = devices.filter((d) => owns(r, d));
     return mine.length ? send(mine, (d) => reminderWords(r, d.lang ?? 'en')) : null;
   }));
   return {

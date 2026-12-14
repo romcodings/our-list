@@ -215,6 +215,7 @@ const HE: Record<string, string> = {
   'This browser can’t show notifications.': 'הדפדפן הזה לא יכול להציג התראות.',
   'Notifications aren’t set up in this version of the app yet.': 'ההתראות עוד לא מוגדרות בגרסה הזו של האפליקציה.',
   'This phone belongs to': 'הטלפון הזה של',
+  'Your reminders go with this: on a new or reinstalled phone, choose the same and they come back.': 'התזכורות שלך הולכות לפי הבחירה הזו: בטלפון חדש או אחרי התקנה מחדש, בחרו אותו דבר והן יחזרו.',
   '🧑 Him': '🧑 הוא',
   '👩 Her': '👩 היא',
   'Language': 'שפה',

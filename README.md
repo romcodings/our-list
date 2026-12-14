@@ -20,11 +20,12 @@ A shared app for two:
 - **⏰ Reminders**: your own private reminders, for later today or weeks ahead ("renew the
   passport", in 3 weeks). Pick a quick time (in 1 hour, tomorrow morning, in 2 weeks…) or any
   day and time on the calendar. Optionally get a heads-up a day, a week or two weeks before, and
-  repeat it every day, week, month or year. Only the phone that wrote a reminder can see it, and
-  only that phone gets the notification. Due reminders move to the top with **⏰ 1 hour** /
-  **⏰ Tomorrow** to snooze them; tap ○ when it's done.
-  (Reminders belong to the app on that phone: if the app is deleted or its data is cleared,
-  that phone's reminders can't be brought back.)
+  repeat it every day, week, month or year. Each reminder belongs to the person who wrote it:
+  only they can see it, and only their phones get the notification. Due reminders move to the
+  top with **⏰ 1 hour** / **⏰ Tomorrow** to snooze them; tap ○ when it's done.
+  Reminders follow ⚙️ › **This phone belongs to** (Android starts as him, iPhone as her), so a
+  reinstalled app or a new phone gets them back. (It also means a phone switched to the other
+  person there shows that person's reminders.)
 - **Undo**: removing, clearing or marking a wish as "Got it" shows a short message with **Undo**.
 - **Your pictures**: under ⚙️ each of you can pick a photo from your phone to use instead of
   the 👩 / 🧑 emoji. It's cropped to a circle, shrunk to a tiny JPEG and stored in your own
@@ -56,9 +57,10 @@ Everything used here is free: Supabase (database), GitHub Actions (builds) and G
    [`supabase/5-notes-and-hebrew.sql`](supabase/5-notes-and-hebrew.sql) (amounts, notes and
    who added each item; run it again after `3-notifications.sql` if you set that up later).
    Reminders need [`supabase/6-reminders.sql`](supabase/6-reminders.sql), run after
-   `3-notifications.sql`. (If the `SUPABASE_ACCESS_TOKEN` from step 5 is allowed to change the
-   database, every build runs files 5 and 6 by itself; a token that may only upload functions
-   can't, and the build says so in a note.)
+   `3-notifications.sql` (run it again when it changes; it's safe to). If the
+   `SUPABASE_ACCESS_TOKEN` from step 5 is allowed to change the database, every build runs files
+   5 and 6 by itself; a token that may only upload functions can't, and the build says so in a
+   note.
 3. Go to **Authentication → Sign In / Providers** and turn on both **Allow new users to sign
    up** and **Allow anonymous sign-ins**.
    (Nobody needs an email or password; every phone that opens the app joins your lists.)
@@ -105,10 +107,13 @@ Both phones get notified through a small Supabase function (`supabase/functions/
 The iPhone needs nothing extra. Android needs Firebase, Google's free notification service.
 
 1. **Database:** in Supabase **SQL Editor**, run [`supabase/3-notifications.sql`](supabase/3-notifications.sql).
-2. **Let GitHub upload the function:** in Supabase, open your account menu → **Access Tokens**
-   (supabase.com/dashboard/account/tokens) → **Generate new token**, name it `github`, copy it.
+2. **Let GitHub upload the function and update the database:** in Supabase, open your account
+   menu → **Access Tokens** (supabase.com/dashboard/account/tokens) → **Generate new token**,
+   name it `github`. If it lets you choose what the token may do, allow the Edge Functions and
+   the Database (read and write). Copy it.
    In GitHub: repository **Settings → Secrets and variables → Actions → New repository secret**,
-   name `SUPABASE_ACCESS_TOKEN`, paste, **Add secret**.
+   name `SUPABASE_ACCESS_TOKEN`, paste, **Add secret**. (To replace an older token: open the
+   existing `SUPABASE_ACCESS_TOKEN` secret there, ✏️ **Update**, paste the new one.)
 3. **Firebase (Android):**
    1. Go to [console.firebase.google.com](https://console.firebase.google.com), **Create a project**
       (any name, Google Analytics off).
@@ -126,7 +131,7 @@ The iPhone needs nothing extra. Android needs Firebase, Google's free notificati
 
 Reminders use the same notifications. A timer in the database (set up by `6-reminders.sql`,
 using Supabase's `pg_cron` and `pg_net`) checks every minute and, only when a reminder is due,
-calls the notify function, which sends it to the phones of the person who wrote it.
+calls the notify function, which sends it to the phones set to the person it belongs to.
 
 ## Updating the app
 
@@ -157,7 +162,7 @@ npx expo start         # scan the QR code with the Expo Go app
 - `src/components/EditItem.tsx`: the box for renaming a grocery and setting its amount or note.
 - `src/reminders.ts`, `src/screens/Reminders.tsx`, `src/components/ReminderSheet.tsx`: the
   reminders, their times and the calendar. `supabase/6-reminders.sql` keeps them private
-  (each sign-in sees only its own) and runs the once-a-minute timer.
+  (each person sees only their own, from any phone set to them) and runs the once-a-minute timer.
 - `src/updates.ts`: checks GitHub for a newer Android build.
 - `public/sw.js`: lets the iPhone home-screen app open without internet, and shows its
   notifications.
